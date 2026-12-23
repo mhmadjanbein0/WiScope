@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo.png" alt="WiScope logo" width="240">
+  <img src="assets/logo.svg" alt="WiScope logo" width="240">
 </p>
 
 # WiScope
