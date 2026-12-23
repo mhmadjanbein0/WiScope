@@ -96,15 +96,46 @@ Layered so each future addition enters at its own layer without breaking the res
 
 ---
 
+## Build and run
+
+The firmware uses [PlatformIO](https://platformio.org/) with the Arduino core for ESP32. The first build downloads several hundred MB of ESP32-S3 tools. The capture program needs Python 3 and `pip install pyserial`.
+
+```
+pio run -t upload                                # build and flash
+pio device monitor                               # text mode: a sample of frames, counts per channel
+python tools/wiscope.py                          # save raw frames to captures/<date>.pcap
+python tools/wiscope.py --channel 6 --wireshark  # stay on one channel and watch it live
+```
+
+Close the serial monitor before starting the capture program, because only one program can use the port.
+
+Tests that need no board:
+
+```
+pio test -e native                  # frame parser and USB packet writer (needs g++)
+python -m unittest discover tools   # packet reader and .pcap writer
+```
+
+| Path | What it does |
+|------|--------------|
+| `src/capture.*` | Promiscuous mode, timestamps, frame queue in PSRAM |
+| `src/main.cpp` | Channel hopping, text and stream modes, commands |
+| `src/console.*` | Text and commands on both USB connectors |
+| `lib/ieee80211/` | 802.11 frame parser, no ESP32 dependency |
+| `lib/wire/` | USB packet format, no ESP32 dependency |
+| `tools/wiscope.py` | Capture program: raw frames to `.pcap` and live Wireshark |
+
+---
+
 ## Status
 
 🚧 **In development. Nothing has been tested on the board yet.**
 
 | Part of v1 | State |
 |------------|-------|
-| Promiscuous mode, channel hopping, frame parser | Code written, on a development branch |
-| Raw frame streaming and the `.pcap` program | In progress |
-| Live Wireshark capture | In progress |
+| Promiscuous mode, channel hopping, frame parser | Code written |
+| Raw frame streaming and the `.pcap` program | Code written, checked in Wireshark with simulated frames |
+| Live Wireshark capture | Code written, checked with simulated frames |
 | AP and client discovery, channel statistics | Planned |
 | 4-way handshake detection | Planned |
 | Web dashboard and JSON API | Planned |

@@ -1,0 +1,104 @@
+"""Tests for the capture program: python -m unittest discover tools"""
+import io
+import os
+import re
+import struct
+import unittest
+import zlib
+
+import wiscope
+
+GOLDEN = os.path.join(os.path.dirname(__file__), "..", "test", "test_wire", "golden_packet.inc")
+ACK = bytes([0xD4, 0, 0, 0, 1, 2, 3, 4, 5, 6])
+
+
+def cobs_encode(data):
+    out = bytearray()
+    for i, block in enumerate(data.split(b"\0")):
+        while len(block) >= 254:
+            out += b"\xff" + block[:254]
+            block = block[254:]
+        out += bytes([len(block) + 1]) + block
+    return bytes(out)
+
+
+def packet(kind, sequence, payload):
+    body = struct.pack("<BI", kind, sequence) + payload
+    return b"\0" + cobs_encode(body + struct.pack("<I", zlib.crc32(body))) + b"\0"
+
+
+def frame(sequence, device_us=0, data=ACK):
+    return packet(wiscope.FRAME, sequence, struct.pack("<QbB", device_us, -42, 6) + data)
+
+
+def hello(sequence, device_us=0):
+    return packet(wiscope.HELLO, sequence, struct.pack("<BQ", 1, device_us))
+
+
+def capture_of(stream, now_us=5_000_000):
+    out = io.BytesIO()
+    decoder = wiscope.Decoder()
+    capture = wiscope.Capture([out], now_us=lambda: now_us)
+    for message in decoder.feed(stream):
+        capture.handle(*message)
+    return capture, decoder, out.getvalue()
+
+
+class DecoderTest(unittest.TestCase):
+    def test_packet_written_by_the_firmware(self):
+        with open(GOLDEN) as file:
+            golden = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", file.read()))
+        self.assertEqual(golden, frame(7, 1_000_000))
+        self.assertEqual(list(wiscope.Decoder().feed(golden)),
+                         [(wiscope.FRAME, 7, struct.pack("<QbB", 1_000_000, -42, 6) + ACK)])
+
+    def test_every_length_survives_in_small_pieces(self):
+        for length in (0, 1, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 508, 4091):
+            for fill in (b"\0", b"\x55"):
+                stream = frame(1, data=fill * length)
+                decoder = wiscope.Decoder()
+                got = [m for i in range(0, len(stream), 7) for m in decoder.feed(stream[i:i + 7])]
+                self.assertEqual(len(got), 1)
+                self.assertEqual(got[0][2][10:], fill * length)
+
+    def test_damage_costs_one_packet(self):
+        bad = bytearray(frame(1))
+        bad[12] ^= 0x10
+        capture, decoder, _ = capture_of(b"boot text\r\n" + hello(0) + bad + frame(2))
+        self.assertEqual((capture.frames, capture.lost, decoder.damaged), (1, 1, 2))
+
+
+class CaptureTest(unittest.TestCase):
+    def test_pcap_uses_the_board_timestamps(self):
+        # The board says 1.0 s at hello, when the PC clock says 5.0 s.
+        _, _, data = capture_of(hello(0, 1_000_000) + frame(1, 1_250_000))
+        self.assertEqual(struct.unpack_from("<I", data, 20)[0], 127)
+        seconds, micros, saved, original = struct.unpack_from("<IIII", data, 24)
+        self.assertEqual((seconds, micros), (5, 250_000))
+        self.assertEqual((saved, original), (23 + len(ACK),) * 2)
+        self.assertEqual(data[40 + 23:], ACK)
+
+    def test_reset_of_the_board_is_not_counted_as_loss(self):
+        capture, _, _ = capture_of(hello(0) + frame(1) + hello(0) + frame(1))
+        self.assertEqual((capture.frames, capture.lost), (2, 0))
+
+    def test_board_drops_count_from_the_start_of_the_capture(self):
+        stats = [packet(wiscope.STATS, i, struct.pack("<IIB", 100, d, 6)) for i, d in ((1, 40), (2, 43))]
+        capture, _, _ = capture_of(hello(0) + b"".join(stats))
+        self.assertEqual((capture.board_dropped, capture.lost, capture.channel), (3, 0, 6))
+
+    def test_closing_wireshark_keeps_the_file(self):
+        class Closed(io.BytesIO):
+            def write(self, data):
+                if len(data) != 24:
+                    raise BrokenPipeError()
+        out = io.BytesIO()
+        capture = wiscope.Capture([out, Closed()], now_us=lambda: 0)
+        for message in wiscope.Decoder().feed(hello(0) + frame(1) + frame(2)):
+            capture.handle(*message)
+        self.assertEqual(capture.frames, 2)
+        self.assertEqual(len(out.getvalue()), 24 + 2 * (16 + 23 + len(ACK)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,6 @@
+.pio/
+.vscode/
+*.pcap
+*.pcapng
+__pycache__/
+captures/
