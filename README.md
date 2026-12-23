@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="WiScope logo" width="240">
+</p>
+
 # WiScope
 
 **Educational ESP32‑S3 Wi‑Fi security analysis & capture platform.**
@@ -17,7 +21,7 @@ WiScope starts by getting that foundation right — clean, modular, well documen
 ## Hardware
 
 - **MCU:** ESP32‑S3 **N16R8** (16 MB flash, 8 MB PSRAM) — the PSRAM is what lets us buffer captured frames generously.
-- **Storage:** microSD (for `.pcap` files).
+- **Computer:** connected over USB. It receives the raw frames and writes the `.pcap` files, so no SD card is needed.
 - **Planned later:** ESP32‑C5 (5 GHz), external RF modules (nRF24 / CC1101), optional LCD front‑end.
 
 ---
@@ -30,8 +34,9 @@ Everything in v1 is **passive** — WiScope listens, it does not transmit or dis
 - **Discover Access Points:** SSID, BSSID, channel, RSSI, encryption type.
 - **Discover clients (stations)** and map which client is associated with which AP.
 - **Channel statistics:** airtime / utilization per channel.
-- **Capture to `.pcap`** on the microSD card — open and analyze in Wireshark.
-- **Live Wireshark capture:** stream frames from the ESP32 to Wireshark on your laptop in real time, in addition to the saved `.pcap` files.
+- **Raw frame streaming:** the ESP32 timestamps each frame when it arrives and sends it, unmodified, to the computer over USB.
+- **Capture to `.pcap`:** a program on the computer turns the raw frames into `.pcap` files to open and analyze in Wireshark.
+- **Live Wireshark capture:** the same program feeds Wireshark in real time.
 - **4‑way handshake capture:** detect and flag WPA2 **EAPOL** frames, and signal when a complete handshake has been captured for one of *your* networks — a hands‑on way to understand how WPA2 authentication actually works.
 - **Web dashboard:** the ESP32 serves a small web UI (SoftAP) with live tables of APs, clients and channel activity.
 - **JSON API endpoint:** the same data exposed in a clean machine‑readable format — this is the seam the future AI analysis layer plugs into.
@@ -53,19 +58,25 @@ Layered so each future addition enters at its own layer without breaking the res
 
 ```
 ┌──────────────────────────────────────────────┐
-│  UI            web dashboard  (LCD later)      │
+│  UI            web dashboard (LCD later)     │
 ├──────────────────────────────────────────────┤
-│  Services      web server · JSON API           │
-│                (AI uplink later)               │
+│  Services      web server · JSON API         │
+│                (AI uplink later)             │
 ├──────────────────────────────────────────────┤
-│  Data          in‑memory model (APs/clients)   │
-│                · pcap writer · SD · live stream │
+│  Data          in-memory model (APs/clients) │
+│                · raw frame stream over USB   │
 ├──────────────────────────────────────────────┤
-│  Capture core  promiscuous callback →          │
-│                frame parser → PSRAM ring buffer │
+│  Capture core  promiscuous callback →        │
+│                PSRAM ring buffer → parser    │
 ├──────────────────────────────────────────────┤
-│  Radio / HAL   Wi‑Fi radio                      │
-│                (nRF24 · C5 drivers later)       │
+│  Radio / HAL   Wi-Fi radio                   │
+│                (nRF24 · C5 drivers later)    │
+└──────────────────────┬───────────────────────┘
+                       │ USB: raw frames
+┌──────────────────────▼───────────────────────┐
+│  Computer      capture program               │
+│                → .pcap files                 │
+│                → live Wireshark              │
 └──────────────────────────────────────────────┘
 ```
 
@@ -87,4 +98,13 @@ Layered so each future addition enters at its own layer without breaking the res
 
 ## Status
 
-🚧 Early design / scoping. Firmware not yet written. This README captures the agreed v1 plan.
+🚧 **In development. Nothing has been tested on the board yet.**
+
+| Part of v1 | State |
+|------------|-------|
+| Promiscuous mode, channel hopping, frame parser | Code written, on a development branch |
+| Raw frame streaming and the `.pcap` program | In progress |
+| Live Wireshark capture | In progress |
+| AP and client discovery, channel statistics | Planned |
+| 4-way handshake detection | Planned |
+| Web dashboard and JSON API | Planned |
