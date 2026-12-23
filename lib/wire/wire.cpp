@@ -96,4 +96,13 @@ size_t encodeStats(uint32_t sequence, uint32_t received, uint32_t dropped, uint8
     return w.finish();
 }
 
+size_t encodeHandshake(uint32_t sequence, const uint8_t* bssid, const uint8_t* station, uint8_t* out,
+                       size_t capacity) {
+    if (capacity < packetLimit(12)) return 0;
+    Writer w(Type::Handshake, sequence, out);
+    for (int i = 0; i < 6; ++i) w.u8(bssid[i]);
+    for (int i = 0; i < 6; ++i) w.u8(station[i]);
+    return w.finish();
+}
+
 }  // namespace wire

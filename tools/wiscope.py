@@ -18,7 +18,7 @@ import time
 import zlib
 
 PROTOCOL_VERSION = 1
-HELLO, FRAME, STATS = 1, 2, 3
+HELLO, FRAME, STATS, HANDSHAKE = 1, 2, 3, 4
 BAUD = 921600
 MAX_PACKET = 8192  # longer than any real packet; bounds memory if the input is noise
 
@@ -94,6 +94,7 @@ class Capture:
         self.frames = 0
         self.lost = 0           # packets missing on the USB link
         self.board_dropped = 0  # frames the board lost because its queue was full
+        self.handshakes = 0
         self.channel = None
         self.connected = False
         self._now_us = now_us
@@ -130,6 +131,10 @@ class Capture:
             if self._first_dropped is None:
                 self._first_dropped = dropped
             self.board_dropped = dropped - self._first_dropped
+        elif kind == HANDSHAKE:
+            self.handshakes += 1
+            network, client = payload[:6].hex(":"), payload[6:12].hex(":")
+            print(f"\n4-way handshake captured: network {network}, client {client}")
 
     def _write(self, record):
         for out in list(self.outputs):
@@ -230,7 +235,7 @@ def main():
             port.write(b"text\n")
         except serial.SerialException as error:
             print(f"\nLost the board: {error}", file=sys.stderr)
-    print(f"\nSaved {capture.frames} frames to {path}. Lost: {capture.board_dropped} on the board, "
+    print(f"\nSaved {capture.frames} frames and {capture.handshakes} complete handshakes to {path}. Lost: {capture.board_dropped} on the board, "
           f"{capture.lost} on USB. Damaged packets: {decoder.damaged}.")
 
 

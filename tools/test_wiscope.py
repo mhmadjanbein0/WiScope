@@ -87,6 +87,11 @@ class CaptureTest(unittest.TestCase):
         capture, _, _ = capture_of(hello(0) + b"".join(stats))
         self.assertEqual((capture.board_dropped, capture.lost, capture.channel), (3, 0, 6))
 
+    def test_handshake_report(self):
+        report = packet(wiscope.HANDSHAKE, 1, bytes(range(12)))
+        capture, _, _ = capture_of(hello(0) + report + frame(2))
+        self.assertEqual((capture.handshakes, capture.frames, capture.lost), (1, 1, 0))
+
     def test_closing_wireshark_keeps_the_file(self):
         class Closed(io.BytesIO):
             def write(self, data):

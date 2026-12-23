@@ -19,6 +19,7 @@ enum class Type : uint8_t {
     Hello = 1,  // version (1), device time us (8)
     Frame = 2,  // device time us (8), RSSI (1, signed), channel (1), 802.11 frame without FCS
     Stats = 3,  // frames received (4), frames dropped (4), current channel (1)
+    Handshake = 4,  // a complete 4-way handshake was heard: BSSID (6), client (6)
 };
 
 constexpr size_t kFrameHeaderLen = 10;
@@ -33,5 +34,7 @@ size_t encodeFrame(uint32_t sequence, uint64_t timeUs, int8_t rssi, uint8_t chan
                    const uint8_t* frame, size_t length, uint8_t* out, size_t capacity);
 size_t encodeStats(uint32_t sequence, uint32_t received, uint32_t dropped, uint8_t channel,
                    uint8_t* out, size_t capacity);
+size_t encodeHandshake(uint32_t sequence, const uint8_t* bssid, const uint8_t* station, uint8_t* out,
+                       size_t capacity);
 
 }  // namespace wire

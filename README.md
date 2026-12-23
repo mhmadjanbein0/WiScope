@@ -102,17 +102,21 @@ The firmware uses [PlatformIO](https://platformio.org/) with the Arduino core fo
 
 ```
 pio run -t upload                                # build and flash
-pio device monitor                               # text mode: a sample of frames, counts per channel
+pio device monitor                               # text mode: networks, clients, frame counts
 python tools/wiscope.py                          # save raw frames to captures/<date>.pcap
 python tools/wiscope.py --channel 6 --wireshark  # stay on one channel and watch it live
 ```
 
 Close the serial monitor before starting the capture program, because only one program can use the port.
 
+To capture a handshake, stay on the channel of your network with `--channel` and reconnect one of your devices. While hopping, the board is usually on another channel when it happens.
+
+On Windows, build from PowerShell or VS Code. The ESP32 tool installer does not run in Git Bash.
+
 Tests that need no board:
 
 ```
-pio test -e native                  # frame parser and USB packet writer (needs g++)
+pio test -e native                  # C++ libraries (needs g++)
 python -m unittest discover tools   # packet reader and .pcap writer
 ```
 
@@ -122,6 +126,7 @@ python -m unittest discover tools   # packet reader and .pcap writer
 | `src/main.cpp` | Channel hopping, text and stream modes, commands |
 | `src/console.*` | Text and commands on both USB connectors |
 | `lib/ieee80211/` | 802.11 frame parser, no ESP32 dependency |
+| `lib/discovery/` | Tables of networks and clients, handshake tracking |
 | `lib/wire/` | USB packet format, no ESP32 dependency |
 | `tools/wiscope.py` | Capture program: raw frames to `.pcap` and live Wireshark |
 
@@ -133,9 +138,10 @@ python -m unittest discover tools   # packet reader and .pcap writer
 
 | Part of v1 | State |
 |------------|-------|
-| Promiscuous mode, channel hopping, frame parser | Code written |
+| Promiscuous mode, channel hopping, frame parser | Code written, builds |
 | Raw frame streaming and the `.pcap` program | Code written, checked in Wireshark with simulated frames |
 | Live Wireshark capture | Code written, checked with simulated frames |
-| AP and client discovery, channel statistics | Planned |
-| 4-way handshake detection | Planned |
+| AP and client discovery, frame counts per channel | Code written, unit tested |
+| Airtime per channel | Planned |
+| 4-way handshake detection | Code written, unit tested |
 | Web dashboard and JSON API | Planned |

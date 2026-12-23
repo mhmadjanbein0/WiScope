@@ -14,7 +14,12 @@ constexpr size_t kBeaconFixedLen = 12;  // timestamp 8, interval 2, capabilities
 
 constexpr uint8_t kElementSsid = 0;
 constexpr uint8_t kElementDsParameter = 3;
+constexpr uint8_t kElementRsn = 48;
 constexpr uint8_t kElementHtOperation = 61;
+constexpr uint8_t kElementVendor = 221;
+
+uint16_t le16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | p[1] << 8); }
+uint16_t be16(const uint8_t* p) { return static_cast<uint16_t>(p[0] << 8 | p[1]); }
 
 void copySsid(const uint8_t* data, size_t len, Frame& out) {
     out.hasSsid = true;
@@ -27,6 +32,58 @@ void copySsid(const uint8_t* data, size_t len, Frame& out) {
     }
     out.ssid[len] = '\0';
     if (out.hiddenSsid) out.ssid[0] = '\0';
+}
+
+// The RSN element lists how clients may prove who they are (AKM suites):
+// version 2, group cipher 4, count 2 + ciphers 4 each, count 2 + AKMs 4 each.
+Security rsnSecurity(const uint8_t* data, size_t len) {
+    size_t pos = 6;
+    if (len < pos + 2) return Security::Wpa2;  // the standard's defaults apply
+    pos += 2 + 4 * static_cast<size_t>(le16(data + pos));
+    if (len < pos + 2) return Security::Wpa2;
+    const size_t count = le16(data + pos);
+    pos += 2;
+    bool psk = false, sae = false, enterprise = false, owe = false;
+    for (size_t i = 0; i < count && pos + 4 <= len; ++i, pos += 4) {
+        if (data[pos] != 0x00 || data[pos + 1] != 0x0f || data[pos + 2] != 0xac) continue;
+        switch (data[pos + 3]) {
+            case 2: case 4: case 6: psk = true; break;
+            case 8: case 9: case 24: case 25: sae = true; break;
+            case 1: case 3: case 5: case 11: case 12: case 13: enterprise = true; break;
+            case 18: owe = true; break;
+            default: break;
+        }
+    }
+    if (psk && sae) return Security::Wpa2Wpa3;
+    if (sae) return Security::Wpa3;
+    if (psk) return Security::Wpa2;
+    if (enterprise) return Security::Enterprise;
+    return owe ? Security::Owe : Security::Unknown;
+}
+
+// Finds the 4-way handshake: EAPOL-Key frames, sent before encryption is on.
+void parseHandshake(const uint8_t* data, size_t len, Frame& out) {
+    static const uint8_t kEapolSnap[8] = {0xaa, 0xaa, 0x03, 0, 0, 0, 0x88, 0x8e};
+    constexpr size_t kKeyFrameLen = 99;  // EAPOL header 4, key descriptor 95
+    constexpr uint8_t kPacketTypeKey = 3;
+    constexpr uint16_t kPairwise = 0x0008, kAck = 0x0080, kMic = 0x0100;
+
+    if (len < sizeof(kEapolSnap) + kKeyFrameLen) return;
+    if (memcmp(data, kEapolSnap, sizeof(kEapolSnap)) != 0) return;
+    const uint8_t* eapol = data + sizeof(kEapolSnap);
+    if (eapol[1] != kPacketTypeKey) return;
+    const uint16_t info = be16(eapol + 5);
+    if (!(info & kPairwise)) return;  // group key update, not the 4-way handshake
+    const uint16_t keyDataLen = be16(eapol + 97);
+
+    // The AP asks (ACK set) in 1 and 3. A MIC needs the key, so message 1 has none.
+    // Of the client's two answers, only message 2 carries data.
+    if (info & kAck) {
+        out.handshakeMessage = (info & kMic) ? 3 : 1;
+    } else if (info & kMic) {
+        out.handshakeMessage = keyDataLen > 0 ? 2 : 4;
+    }
+    for (int i = 0; i < 8; ++i) out.replayCounter = out.replayCounter << 8 | eapol[9 + i];
 }
 
 // Elements are a list of [id][length][length bytes].
@@ -44,6 +101,12 @@ void parseElements(const uint8_t* data, size_t len, Frame& out) {
             out.apChannel = body[0];
         } else if (id == kElementHtOperation && size >= 1 && out.apChannel == 0) {
             out.apChannel = body[0];
+        } else if (id == kElementRsn) {
+            out.security = rsnSecurity(body, size);
+        } else if (id == kElementVendor && size >= 4 && memcmp(body, "\x00\x50\xf2\x01", 4) == 0) {
+            // The older WPA element. Many WPA2 networks still send it too; RSN wins.
+            const bool noRsn = out.security == Security::Open || out.security == Security::Wep;
+            if (noRsn) out.security = Security::Wpa;
         }
         pos += 2 + size;
     }
@@ -100,9 +163,39 @@ bool parse(const uint8_t* data, size_t len, Frame& out) {
         (out.subtype == kSubtypeBeacon || out.subtype == kSubtypeProbeResponse)) {
         const size_t body = kThreeAddressLen + (order ? kHtControlLen : 0) + kBeaconFixedLen;
         if (len < body) return false;
+        // The privacy bit alone means WEP, unless an element below says otherwise.
+        const bool privacy = data[body - 2] & 0x10;
+        out.security = privacy ? Security::Wep : Security::Open;
         parseElements(data + body, len - body, out);
     }
+
+    if (out.type == FrameType::Data && out.toDs != out.fromDs) {
+        const uint8_t* station = out.toDs ? addr2 : addr1;
+        const bool group = station[0] & 0x01;
+        if (!group) out.station = station;
+
+        const bool qos = out.subtype & 0x08;
+        const bool hasBody = !(out.subtype & 0x04);
+        const size_t body = kThreeAddressLen + (qos ? 2 + (order ? kHtControlLen : 0) : 0);
+        if (hasBody && !out.isProtected && !group && len > body) {
+            parseHandshake(data + body, len - body, out);
+        }
+    }
     return true;
+}
+
+const char* securityName(Security security) {
+    switch (security) {
+        case Security::Open: return "open";
+        case Security::Owe: return "OWE";
+        case Security::Wep: return "WEP";
+        case Security::Wpa: return "WPA";
+        case Security::Wpa2: return "WPA2";
+        case Security::Wpa2Wpa3: return "WPA2/WPA3";
+        case Security::Wpa3: return "WPA3";
+        case Security::Enterprise: return "enterprise";
+        default: return "?";
+    }
 }
 
 const char* subtypeName(FrameType type, uint8_t subtype) {
