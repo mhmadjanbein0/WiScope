@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="226 158 572 728" role="img" aria-label="WiScope">
+  <defs>
+    <linearGradient id="frame" gradientUnits="userSpaceOnUse" x1="300" y1="230" x2="724" y2="664">
+      <stop offset="0" stop-color="#19c4df"/><stop offset=".5" stop-color="#1c93c8"/><stop offset="1" stop-color="#2476b8"/>
+    </linearGradient>
+    <linearGradient id="wave" gradientUnits="userSpaceOnUse" x1="252" y1="0" x2="771" y2="0">
+      <stop offset="0" stop-color="#13cde6"/><stop offset=".5" stop-color="#1b98cb"/><stop offset="1" stop-color="#2476b8"/>
+    </linearGradient>
+    <path id="signal" d="M252.5 446.5H313C323.5 446.5 327.5 414 338 414C348.5 414 352.5 463 363 463C376.0 463 381.0 352.5 394 352.5C409.1 352.5 414.9 509 430 509C444.3 509 449.7 446.5 464 446.5H561C574.9 446.5 580.1 384 594 384C608.7 384 614.3 542 629 542C642.0 542 647.0 430.5 660 430.5C670.5 430.5 674.5 480 685 480C696.3 480 700.7 446.5 712 446.5H771"/>
+    <!-- Cuts a gap in the frame and rings where the signal crosses them. -->
+    <mask id="gap" maskUnits="userSpaceOnUse" x="226" y="158" width="572" height="728">
+      <rect x="226" y="158" width="572" height="728" fill="#fff"/>
+      <use href="#signal" fill="none" stroke="#000" stroke-width="35" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <g fill="none">
+    <g mask="url(#gap)" stroke-width="19">
+      <path stroke="url(#frame)" stroke-width="18" d="M279 330V322Q279 293 304 278.5L488 183.5Q512 171.5 536 183.5L720 278.5Q745 293 745 322V572Q745 601 720 615.5L536 709.5Q512 721.5 488 709.5L304 615.5Q279 601 279 572Z"/>
+      <path stroke="#1fdcd8" d="M386.0 302.1A192 192 0 0 1 638.0 302.1M638.0 591.9A192 192 0 0 1 386.0 591.9"/>
+      <path stroke="#1d9dd0" d="M414.9 331.3A151 151 0 0 1 609.1 331.3M609.1 562.7A151 151 0 0 1 414.9 562.7"/>
+      <path stroke="#2476b8" d="M442.0 362.1A110 110 0 0 1 582.0 362.1M582.0 531.9A110 110 0 0 1 442.0 531.9"/>
+      <path stroke="#8257e2" d="M323.0 443.7A189 189 0 0 1 369.4 323.0M701.0 450.3A189 189 0 0 1 654.6 571.0"/>
+      <path stroke="#5a5cde" d="M654.6 323.0A189 189 0 0 1 701.0 443.7M369.4 571.0A189 189 0 0 1 323.0 450.3"/>
+      <path stroke="#1d9dd0" d="M625.2 348.6A150 150 0 0 1 662.0 444.4M398.8 545.4A150 150 0 0 1 362.0 449.6"/>
+    </g>
+    <use href="#signal" stroke="url(#wave)" stroke-width="13.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <g stroke-width="8.7">
+      <path stroke="#1b9fd2" d="M512 447V382M512 447L480.5 413H461"/>
+      <path stroke="#8257e2" d="M512 447L543 413.3H563M512 447L481 480.3H461"/>
+      <path stroke="#2476b8" d="M512 447V511M512 447L543.5 480.3H563"/>
+      <g stroke-width="7.7">
+        <circle stroke="#1b9fd2" cx="512" cy="373.7" r="9.2"/><circle stroke="#1b9fd2" cx="452.7" cy="413" r="9.2"/>
+        <circle stroke="#2476b8" cx="512" cy="519.3" r="9.2"/><circle stroke="#2476b8" cx="570.7" cy="480.3" r="9.2"/>
+      </g>
+    </g>
+    <circle cx="512" cy="446.7" r="20" fill="#1b98cb"/>
+  </g>
+  <g transform="translate(220 750) scale(.33333)" fill="#1d97d0">
+    <path d="M47 45H100L161 242L225 45H272L333 242L395 45H445L362 312H306L247 125L186 312H132Z"/>
+    <circle cx="502" cy="51" r="31"/>
+    <path d="M476 110H528V312H476ZM1262 110H1312V383H1262ZM1545 190H1704V228H1545Z"/>
+    <g fill="none" stroke="#1d97d0" stroke-width="51">
+      <path d="M757 88C735 74 710 65 682 65C632 65 599 89 599 124C599 162 632 172 674 183C716 194 748 204 748 240C748 272 718 291 674 291C638 291 602 278 576 257"/>
+      <path d="M975 165A81 81 0 1 0 975 255"/>
+      <circle cx="1118" cy="210" r="81"/><circle cx="1368" cy="210" r="81"/>
+      <path d="M1682 210A80 80 0 1 0 1660 266"/>
+    </g>
+  </g>
+</svg>
