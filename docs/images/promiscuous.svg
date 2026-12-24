@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 370" role="img" aria-labelledby="t d">
+  <title id="t">Normal mode and promiscuous mode</title>
+  <desc id="d">In normal mode the radio hands over only frames for this device. In promiscuous mode it hands over every frame it can decode.</desc>
+  <style>
+    svg { --card: #ffffff; --line: #c2c2c2; --ink: #191919; --ink2: #5f5f5f; --soft: #f1f1f1; --blue: #257de0; --wash: #e6f0fc; --orange: #f47230; --violet: #6a4ce2; }
+    @media (prefers-color-scheme: dark) {
+      svg { --card: #191919; --line: #555555; --ink: #efefef; --ink2: #a6a6a6; --soft: #282828; --blue: #338ced; --wash: #16304d; --orange: #e76624; --violet: #9887ef; }
+    }
+    text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .s { font-size: 12.5px; fill: var(--ink2); }
+    .b { font-weight: 650; }
+    .on { fill: #ffffff; font-weight: 650; }
+    .m { text-anchor: middle; } .e { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); }
+    .box { fill: var(--soft); stroke: var(--line); }
+    .hot { fill: var(--wash); stroke: var(--blue); }
+    .solid { fill: var(--blue); }
+    .lost { fill: none; stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .axis { stroke: var(--line); fill: none; }
+    .flow { stroke: var(--blue); stroke-width: 2; fill: none; }
+    .head { fill: var(--blue); }
+  </style>
+  <rect class="card" x="0.5" y="0.5" width="879" height="369" rx="10"/>
+  <text x="24" y="34" class="b">Normal mode</text>
+  <text x="24" y="66" class="s">In the air</text>
+  <text x="210" y="66" class="s">Radio</text>
+  <text x="316" y="66" class="s">Program</text>
+  <rect class="box" x="202" y="78" width="60" height="212" rx="6"/>
+  <rect class="hot" x="24" y="84" width="146" height="38" rx="4"/>
+  <text x="97" y="108" class="m">for this device</text>
+  <path class="flow" d="M174 103L191 103"/>
+  <path class="head" d="M200 103L191.0 98.0L191.0 108.0Z"/>
+  <path class="flow" d="M264 103L295 103"/>
+  <path class="head" d="M304 103L295.0 98.0L295.0 108.0Z"/>
+  <rect class="hot" x="308" y="84" width="96" height="38" rx="4"/>
+  <text x="356" y="108" class="m">frame</text>
+  <rect class="box" x="24" y="137" width="146" height="38" rx="4"/>
+  <text x="97" y="161" class="m">for a phone</text>
+  <path class="flow" d="M174 156L191 156"/>
+  <path class="head" d="M200 156L191.0 151.0L191.0 161.0Z"/>
+  <text x="232" y="161" class="m b">✕</text>
+  <text x="278" y="161" class="s">thrown away</text>
+  <rect class="box" x="24" y="190" width="146" height="38" rx="4"/>
+  <text x="97" y="214" class="m">for a TV</text>
+  <path class="flow" d="M174 209L191 209"/>
+  <path class="head" d="M200 209L191.0 204.0L191.0 214.0Z"/>
+  <text x="232" y="214" class="m b">✕</text>
+  <text x="278" y="214" class="s">thrown away</text>
+  <rect class="box" x="24" y="243" width="146" height="38" rx="4"/>
+  <text x="97" y="267" class="m">neighbour’s beacon</text>
+  <path class="flow" d="M174 262L191 262"/>
+  <path class="head" d="M200 262L191.0 257.0L191.0 267.0Z"/>
+  <text x="232" y="267" class="m b">✕</text>
+  <text x="278" y="267" class="s">thrown away</text>
+  <text x="24" y="318" class="s">The radio hears everything, but keeps quiet about</text>
+  <text x="24" y="335" class="s">frames that are not for this device.</text>
+  <path class="axis" d="M440 24L440 346"/>
+  <text x="464" y="34" class="b">Promiscuous mode</text>
+  <text x="464" y="66" class="s">In the air</text>
+  <text x="650" y="66" class="s">Radio</text>
+  <text x="756" y="66" class="s">Program</text>
+  <rect class="box" x="642" y="78" width="60" height="212" rx="6"/>
+  <rect class="hot" x="464" y="84" width="146" height="38" rx="4"/>
+  <text x="537" y="108" class="m">for this device</text>
+  <path class="flow" d="M614 103L631 103"/>
+  <path class="head" d="M640 103L631.0 98.0L631.0 108.0Z"/>
+  <path class="flow" d="M704 103L735 103"/>
+  <path class="head" d="M744 103L735.0 98.0L735.0 108.0Z"/>
+  <rect class="hot" x="748" y="84" width="96" height="38" rx="4"/>
+  <text x="796" y="108" class="m">frame</text>
+  <rect class="hot" x="464" y="137" width="146" height="38" rx="4"/>
+  <text x="537" y="161" class="m">for a phone</text>
+  <path class="flow" d="M614 156L631 156"/>
+  <path class="head" d="M640 156L631.0 151.0L631.0 161.0Z"/>
+  <path class="flow" d="M704 156L735 156"/>
+  <path class="head" d="M744 156L735.0 151.0L735.0 161.0Z"/>
+  <rect class="hot" x="748" y="137" width="96" height="38" rx="4"/>
+  <text x="796" y="161" class="m">frame</text>
+  <rect class="hot" x="464" y="190" width="146" height="38" rx="4"/>
+  <text x="537" y="214" class="m">for a TV</text>
+  <path class="flow" d="M614 209L631 209"/>
+  <path class="head" d="M640 209L631.0 204.0L631.0 214.0Z"/>
+  <path class="flow" d="M704 209L735 209"/>
+  <path class="head" d="M744 209L735.0 204.0L735.0 214.0Z"/>
+  <rect class="hot" x="748" y="190" width="96" height="38" rx="4"/>
+  <text x="796" y="214" class="m">frame</text>
+  <rect class="hot" x="464" y="243" width="146" height="38" rx="4"/>
+  <text x="537" y="267" class="m">neighbour’s beacon</text>
+  <path class="flow" d="M614 262L631 262"/>
+  <path class="head" d="M640 262L631.0 257.0L631.0 267.0Z"/>
+  <path class="flow" d="M704 262L735 262"/>
+  <path class="head" d="M744 262L735.0 257.0L735.0 267.0Z"/>
+  <rect class="hot" x="748" y="243" width="96" height="38" rx="4"/>
+  <text x="796" y="267" class="m">frame</text>
+  <text x="464" y="318" class="s">The same radio passes on every frame it can decode.</text>
+  <text x="464" y="335" class="s">It sends nothing, so nobody can tell.</text>
+</svg>

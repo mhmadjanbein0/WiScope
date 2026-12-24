@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" role="img" aria-labelledby="t d">
+  <title id="t">The way of a frame through WiScope</title>
+  <desc id="d">Radio, callback, queue and main loop on the ESP32-S3, then over USB to the programs on the computer.</desc>
+  <style>
+    svg { --card: #ffffff; --line: #c2c2c2; --ink: #191919; --ink2: #5f5f5f; --soft: #f1f1f1; --blue: #257de0; --wash: #e6f0fc; --orange: #f47230; --violet: #6a4ce2; }
+    @media (prefers-color-scheme: dark) {
+      svg { --card: #191919; --line: #555555; --ink: #efefef; --ink2: #a6a6a6; --soft: #282828; --blue: #338ced; --wash: #16304d; --orange: #e76624; --violet: #9887ef; }
+    }
+    text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .s { font-size: 12.5px; fill: var(--ink2); }
+    .b { font-weight: 650; }
+    .on { fill: #ffffff; font-weight: 650; }
+    .m { text-anchor: middle; } .e { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); }
+    .box { fill: var(--soft); stroke: var(--line); }
+    .hot { fill: var(--wash); stroke: var(--blue); }
+    .solid { fill: var(--blue); }
+    .lost { fill: none; stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .axis { stroke: var(--line); fill: none; }
+    .flow { stroke: var(--blue); stroke-width: 2; fill: none; }
+    .head { fill: var(--blue); }
+  </style>
+  <rect class="card" x="0.5" y="0.5" width="879" height="399" rx="10"/>
+  <rect class="axis" x="16" y="16" width="848" height="142" rx="8"/>
+  <text x="32" y="42" class="b">ESP32-S3</text>
+  <text x="110" y="42" class="s">src/ and lib/</text>
+  <rect class="box" x="32" y="58" width="186" height="82" rx="6"/>
+  <text x="125" y="95.5" class="b m">Radio</text>
+  <text x="125" y="113.5" class="s m">promiscuous mode</text>
+  <rect class="hot" x="242" y="58" width="186" height="82" rx="6"/>
+  <text x="335" y="87" class="b m">Callback</text>
+  <text x="335" y="105" class="s m">copy, note time</text>
+  <text x="335" y="122" class="s m">and speed</text>
+  <path class="flow" d="M220 99L231 99"/>
+  <path class="head" d="M240 99L231.0 94.0L231.0 104.0Z"/>
+  <rect class="box" x="452" y="58" width="186" height="82" rx="6"/>
+  <text x="545" y="95.5" class="b m">Queue</text>
+  <text x="545" y="113.5" class="s m">1 MB in PSRAM</text>
+  <path class="flow" d="M430 99L441 99"/>
+  <path class="head" d="M450 99L441.0 94.0L441.0 104.0Z"/>
+  <rect class="box" x="662" y="58" width="186" height="82" rx="6"/>
+  <text x="755" y="87" class="b m">Main loop</text>
+  <text x="755" y="105" class="s m">parse, change channel,</text>
+  <text x="755" y="122" class="s m">find handshakes</text>
+  <path class="flow" d="M640 99L651 99"/>
+  <path class="head" d="M660 99L651.0 94.0L651.0 104.0Z"/>
+  <path class="flow" d="M755 142L755 217"/>
+  <path class="head" d="M755 226L760.0 217.0L750.0 217.0Z"/>
+  <text x="742" y="178" class="s e">USB: every frame, unchanged,</text>
+  <text x="742" y="195" class="s e">in packets with a checksum</text>
+  <rect class="axis" x="16" y="206" width="848" height="178" rx="8"/>
+  <text x="32" y="232" class="b">Computer</text>
+  <text x="112" y="232" class="s">tools/</text>
+  <rect class="box" x="662" y="228" width="186" height="60" rx="6"/>
+  <text x="755" y="254.5" class="b m">Receiver</text>
+  <text x="755" y="272.5" class="s m">wiscope.py</text>
+  <rect class="box" x="662" y="316" width="186" height="56" rx="6"/>
+  <text x="755" y="340.5" class="b m">Capture file</text>
+  <text x="755" y="358.5" class="s m">.pcap, or Wireshark live</text>
+  <path class="flow" d="M755 290L755 305"/>
+  <path class="head" d="M755 314L760.0 305.0L750.0 305.0Z"/>
+  <rect class="hot" x="452" y="228" width="186" height="60" rx="6"/>
+  <text x="545" y="254.5" class="b m">Model</text>
+  <text x="545" y="272.5" class="s m">airmodel.py</text>
+  <path class="flow" d="M660 258L649 258"/>
+  <path class="head" d="M640 258L649.0 263.0L649.0 253.0Z"/>
+  <rect class="box" x="242" y="228" width="186" height="60" rx="6"/>
+  <text x="335" y="254.5" class="b m">Local web server</text>
+  <text x="335" y="272.5" class="s m">dashboard.py</text>
+  <path class="flow" d="M450 258L439 258"/>
+  <path class="head" d="M430 258L439.0 263.0L439.0 253.0Z"/>
+  <rect class="box" x="32" y="250" width="186" height="56" rx="6"/>
+  <text x="125" y="274.5" class="b m">Browser</text>
+  <text x="125" y="292.5" class="s m">live charts</text>
+  <path class="flow" d="M240 262L228.62 265.414"/>
+  <path class="head" d="M220 268L230.1 270.2L227.2 260.6Z"/>
+  <rect class="box" x="32" y="318" width="186" height="54" rx="6"/>
+  <text x="125" y="341.5" class="b m">Other programs</text>
+  <text x="125" y="359.5" class="s m">JSON API</text>
+  <path class="flow" d="M300 290L227.717 333.37"/>
+  <path class="head" d="M220 338L230.3 337.7L225.1 329.1Z"/>
+  <text x="452" y="326" class="s">networks, devices, usage,</text>
+  <text x="452" y="343" class="s">busy time, handshakes</text>
+</svg>
