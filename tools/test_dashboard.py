@@ -405,6 +405,16 @@ class ServerTest(unittest.TestCase):
         for path in ("/dashboard.py", "/../wiscope.py", "/%2e%2e/wiscope.py"):
             self.assertEqual(self.ask("GET", path)[0], 404)
 
+    def test_report(self):
+        self.source.model.frame(100, -50, 6, beacon(element(0, b"Janes Home")))
+        for wanted, found in (("1", 1), ("9", None), ("x", None), ("", None)):
+            status, body = self.ask("GET", f"/api/report?seconds=300&network={wanted}")
+            answer = json.loads(body)
+            self.assertEqual((status, answer["network"]), (200, found))
+            self.assertIn("Janes Home", json.dumps(answer["shown"]))
+            self.assertNotIn("Janes Home", json.dumps(answer["hidden"]))
+        self.assertNotIn(b"Janes Home", self.ask("GET", "/api/state?seconds=60&hide=1")[1])
+
     def test_tuning(self):
         kind = {"Content-Type": "application/json"}
         self.assertEqual(self.ask("POST", "/api/channel", '{"channel": 6}', kind)[0], 200)

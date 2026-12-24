@@ -20,7 +20,7 @@
   --critical: #dc3c3d;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.light) {
     color-scheme: dark;
     --page: #0b0b0b;
     --surface: #191919;

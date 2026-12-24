@@ -39,6 +39,7 @@ WiScope takes that one ability and does it carefully: clean, modular, tested and
 | 🚦 **Measures the channels** | Frames per second by type, and how much of the time each channel is busy. |
 | 🔑 **Follows the WPA2 handshake** | Shows each of the four EAPOL messages live, with an explanation, and tells you which ones were missed. |
 | 🖥️ **Live dashboard** | Charts and tables in the browser, light or dark, on your computer only. |
+| 📄 **Makes a report** | One click gives a two-page summary to save as PDF. Names and addresses are hidden unless you want them. |
 | 🦈 **Works with Wireshark** | Every frame arrives unchanged, with its time, signal and speed. Save it as `.pcap`, or watch it live. |
 | ⏪ **Replays captures** | Plays a saved file in the dashboard, without a board. |
 | 🔌 **JSON API** | The same data for your own programs, and later for AI analysis. |
@@ -79,6 +80,8 @@ The first build downloads several hundred MB of ESP32-S3 tools. On Windows, buil
 
 The dashboard opens at `http://127.0.0.1:8088`, and only your computer can reach it. The radio first goes through all channels. To study your own network, click it and keep the radio on its channel.
 
+**To save what you found**, click your network and then "Make a report". A new page opens, with "Save as PDF" at the top. The names and addresses of all networks and devices are replaced, such as "Network A" and "Device 1", so you can share it. "Hide names and addresses" does the same on the dashboard, for screenshots.
+
 **To see a handshake**, stay on the channel of your network, then turn Wi-Fi off and on again on one of your devices. While the radio goes through all channels, it is usually somewhere else when it happens.
 
 <details>
@@ -102,7 +105,7 @@ python tools/wiscope.py --channel 6 --wireshark             # watch live in Wire
 pio device monitor                                          # text output of the board
 ```
 
-Your own programs can read `http://127.0.0.1:8088/api/state?seconds=60` while the dashboard runs.
+Your own programs can read `http://127.0.0.1:8088/api/state?seconds=60` while the dashboard runs. Add `&hide=1` to leave out names and addresses.
 
 Captures also contain your neighbours' devices, so keep them to yourself. Git ignores them in this project.
 
@@ -146,8 +149,9 @@ The parts are separate layers, so that a new one fits in without changing the re
 | `tools/airmodel.py` | Turns frames into networks, devices and channel activity |
 | `tools/airtime.py` | How long frames and reservations keep a channel busy |
 | `tools/handshake.py` | Follows 4-way handshakes message by message |
+| `tools/report.py` | Hides names and addresses, and writes the summary of the report |
 | `tools/makers.py` | Who made a device, from the list in the installed Wireshark |
-| `tools/dashboard/` | The page itself: HTML, CSS and JavaScript, no libraries |
+| `tools/dashboard/` | The pages themselves, the dashboard and the report: HTML, CSS and JavaScript, no libraries |
 | `docs/` | How Wi-Fi, promiscuous mode and the handshake work, with drawings |
 
 </details>
@@ -173,6 +177,7 @@ In development. This is what has been tested:
 | WPA2 handshake | Tested on the board with a real phone, checked with Wireshark |
 | WPA3 handshake | Not tested |
 | Dashboard, replay and JSON API | Tested on the board, in light and dark |
+| Report as PDF | Tested on the board and with saved captures, printed with Microsoft Edge |
 | Live view in Wireshark | Tested on the board, alone and together with the dashboard: Wireshark received the same frames as the file |
 
 ## Roadmap

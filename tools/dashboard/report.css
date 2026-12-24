@@ -1,0 +1,42 @@
+/* As wide as the text on an A4 page, so that the charts are drawn once and fit both. */
+body { background: #e9e9e9; }
+main { width: 688px; max-width: 100%; margin: 16px auto; padding: 32px 36px; box-sizing: content-box; background: var(--surface); }
+header { padding: 0 0 14px; border-bottom: 1px solid var(--grid); }
+header p { margin: 0; color: var(--ink-2); }
+h1 { font-size: 24px; }
+section { margin-top: 24px; min-width: 0; }
+.pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+#map { height: 230px; cursor: default; }
+#timeline, #busy { height: 180px; }
+
+#summary { list-style: none; margin: 8px 0 0; padding: 0; }
+#summary li { position: relative; padding: 4px 0 4px 24px; }
+#summary li::before { position: absolute; left: 2px; content: "•"; color: var(--ink-2); }
+#summary li.good::before { content: "✓"; color: var(--good); }
+#summary li.bad::before { content: "▲"; color: var(--warning); }
+
+table { font-size: 12px; }
+th, td { padding: 5px 10px 5px 0; }
+.n + th:not(.n), .n + td:not(.n) { padding-left: 14px; }
+th:last-child, td:last-child { padding-right: 0; }
+td.name { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
+tr.selected { background: none; font-weight: 650; }
+.more, .notes, footer { color: var(--ink-2); }
+.more:empty { display: none; }
+.notes { margin: 8px 0 0; padding-left: 18px; }
+footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid var(--grid); font-size: 12px; }
+
+#bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 20px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+#bar p { margin: 0; color: var(--ink-2); }
+#problem { text-align: center; }
+
+@page { size: A4; margin: 14mm; }
+@media print {
+  body { background: none; }
+  #bar, #tooltip { display: none; }
+  main { margin: 0; padding: 0; }
+  /* Browsers leave out background colours to save ink, but the legends need them. */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  section:not(.long), .pair, tr, #summary li { break-inside: avoid; }
+  h2, thead { break-after: avoid; }
+}
