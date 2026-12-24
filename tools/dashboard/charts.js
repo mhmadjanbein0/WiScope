@@ -18,7 +18,7 @@ const color = (name) => `var(--${name})`;
 const number = (n) => n.toLocaleString("en-US");
 const nameOf = (network) => network.ssid ?? "Hidden network";
 
-// "TP-Link Systems Inc (18:16)": the end of the address tells two of the same maker apart.
+// "TP-Link Systems Inc (a0:01)": the end of the address tells two of the same maker apart.
 function deviceName(device) {
   if (state.hidden) return device.mac; // "Device 3"
   const end = device.mac.slice(-5);
