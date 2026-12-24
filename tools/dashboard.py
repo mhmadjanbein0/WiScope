@@ -8,7 +8,8 @@
     python tools/dashboard.py --replay lab.pcap     play a saved capture, no board needed
 
 Needs pyserial (pip install pyserial). Ctrl+C stops it. Only this computer can open the page.
-The page reads GET /api/state?seconds=60, which any other program may use too.
+The page reads GET /api/state?seconds=60, which any other program may use too. With &hide=1
+it has no names and addresses.
 """
 import argparse
 import json
@@ -21,6 +22,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+import report
 import wiscope
 from airmodel import CHANNELS, Model
 from makers import Makers
@@ -29,7 +31,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {
     "/": ("dashboard/index.html", "text/html; charset=utf-8"),
     "/style.css": ("dashboard/style.css", "text/css; charset=utf-8"),
+    "/charts.js": ("dashboard/charts.js", "text/javascript; charset=utf-8"),
     "/app.js": ("dashboard/app.js", "text/javascript; charset=utf-8"),
+    "/report": ("dashboard/report.html", "text/html; charset=utf-8"),
+    "/report.css": ("dashboard/report.css", "text/css; charset=utf-8"),
+    "/report.js": ("dashboard/report.js", "text/javascript; charset=utf-8"),
     "/icon.svg": ("../assets/icon.svg", "image/svg+xml"),
 }
 RANGES = (60, 300, 900)  # seconds
@@ -191,6 +197,14 @@ def state(source, model, seconds):
     return result
 
 
+def report_data(state, network):
+    """The same moment twice, so that the reader can switch: with names, and without."""
+    versions = {"shown": state, "hidden": report.hide(state)}
+    for version in versions.values():
+        version["summary"] = report.summary(version, network)
+    return dict(versions, network=network, time=time.time())
+
+
 class Handler(BaseHTTPRequestHandler):
     def _reply(self, code, body, kind="application/json"):
         if not isinstance(body, bytes):
@@ -218,12 +232,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self._is_local():
             return
         url = urlsplit(self.path)
-        if url.path == "/api/state":
-            wanted = parse_qs(url.query).get("seconds", ["60"])[0]
+        if url.path in ("/api/state", "/api/report"):
+            query = {key: values[0] for key, values in parse_qs(url.query).items()}
+            wanted, network = query.get("seconds", "60"), query.get("network")
             if wanted not in map(str, RANGES):
                 self._reply(400, {"error": f"seconds must be one of {RANGES}"})
                 return
-            self._reply(200, state(self.server.source, self.server.source.model, int(wanted)))
+            now = state(self.server.source, self.server.source.model, int(wanted))
+            if url.path == "/api/report":
+                number = next((n["number"] for n in now["networks"]
+                               if str(n["number"]) == network), None)
+                now = report_data(now, number)
+            elif query.get("hide") == "1":
+                now = report.hide(now)
+            self._reply(200, now)
         elif url.path in PAGES:
             name, kind = PAGES[url.path]
             with open(os.path.join(HERE, name), "rb") as file:

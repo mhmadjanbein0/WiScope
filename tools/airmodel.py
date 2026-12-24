@@ -202,7 +202,8 @@ def _smooth(old, new):
 
 
 class _Network:
-    def __init__(self):
+    def __init__(self, number):
+        self.number = number
         self.ssid = None
         self.channel = self.secondary = 0
         self.rssi = None
@@ -284,7 +285,8 @@ class Stream:
 
 
 class _Client:
-    def __init__(self):
+    def __init__(self, number):
+        self.number = number
         self.bssid = b""
         self.rssi = None  # only known once we hear the client itself, not just its AP
         self.seen = 0.0
@@ -292,11 +294,12 @@ class _Client:
 
 
 def _entry(table, key, make, limit):
+    """The entry for an address, or a new one with the next free number."""
     entry = table.get(key)
     if entry is None:
         if len(table) >= limit:  # the one that was silent for longest makes room
             del table[min(table, key=lambda k: table[k].seen)]
-        entry = table[key] = make()
+        entry = table[key] = make(max((e.number for e in table.values()), default=0) + 1)
     return entry
 
 
@@ -452,7 +455,7 @@ class Model:
         return self._makers.name(mac) if self._makers is not None else None
 
     def _network_row(self, now, bssid, n):
-        return {"bssid": mac_text(bssid), "ssid": n.ssid, "channel": n.channel,
+        return {"number": n.number, "bssid": mac_text(bssid), "ssid": n.ssid, "channel": n.channel,
                 "secondary": n.secondary, "rssi": round(n.rssi), "security": n.security,
                 "maker": self._maker(bssid),
                 "frames": n.frames, "age": max(0, round(now - n.seen)),
@@ -460,7 +463,7 @@ class Model:
 
     def _client_row(self, now, mac, c, usage, activity):
         network = self._networks.get(c.bssid)
-        return {"mac": mac_text(mac), "bssid": mac_text(c.bssid),
+        return {"number": c.number, "mac": mac_text(mac), "bssid": mac_text(c.bssid),
                 "network": network.ssid if network else None,
                 "rssi": None if c.rssi is None else round(c.rssi),
                 "randomized": bool(mac[0] & 0x02),  # an address made up by software

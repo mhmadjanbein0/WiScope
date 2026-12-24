@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WiScope report</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/report.css">
+</head>
+<body>
+  <div id="bar">
+    <label><input type="checkbox" id="hide" checked> Hide names and addresses</label>
+    <button type="button" id="print">Save as PDF</button>
+    <p id="help">In the window that opens, choose "Save as PDF" as the printer.</p>
+  </div>
+
+  <main hidden>
+    <header>
+      <img src="/icon.svg" alt="" width="40" height="40">
+      <div>
+        <h1 id="title" dir="auto"></h1>
+        <p id="about"></p>
+      </div>
+    </header>
+
+    <section>
+      <h2>In short</h2>
+      <ul id="summary"></ul>
+    </section>
+
+    <section>
+      <h2>Networks across the 2.4 GHz band</h2>
+      <p class="about">Height is the signal strength where the board was, width is the part of the band a network uses. Networks that overlap share the air or disturb each other.</p>
+      <div id="map" class="chart" role="img" aria-label="Networks by channel and signal strength. The networks table has the same data."></div>
+    </section>
+
+    <section>
+      <h2>When each device was active</h2>
+      <p class="about">Data frames per second for the busiest devices. The stronger the colour, the more a device sent and received.</p>
+      <ul class="legend" id="activity-legend"></ul>
+      <div id="activity" class="chart" role="img" aria-label="Activity of each device over time. The devices table has the totals."></div>
+      <p class="empty" id="activity-empty">No data frames in this time.</p>
+    </section>
+
+    <section class="long">
+      <h2>Devices</h2>
+      <table id="devices"><thead><tr><th>Device</th><th>Network</th><th class="n">Sent</th><th class="n">Received</th><th class="n">Rough size</th><th class="n">Repeated</th></tr></thead><tbody></tbody></table>
+      <p class="more"></p>
+    </section>
+
+    <div class="pair">
+      <section>
+        <h2>Frames over time</h2>
+        <p class="about">Frames per second, by type.</p>
+        <ul class="legend kinds"></ul>
+        <div id="timeline" class="chart" role="img" aria-label="Frames per second over time, by type"></div>
+      </section>
+      <section>
+        <h2>How busy each channel was</h2>
+        <p class="about">Share of the time in which somebody was sending, at least.</p>
+        <div id="busy" class="chart" role="img" aria-label="Share of the time each channel was busy"></div>
+      </section>
+    </div>
+
+    <section class="long">
+      <h2>Networks nearby</h2>
+      <table id="networks"><thead><tr><th>Name</th><th class="n">Signal</th><th class="n">Channel</th><th class="n">Width</th><th>Security</th><th>Made by</th><th>Address</th></tr></thead><tbody></tbody></table>
+      <p class="more"></p>
+    </section>
+
+    <section>
+      <h2>How to read this</h2>
+      <ul class="notes">
+        <li>WiScope only listens. It never joined a network and cannot see websites, messages or passwords.</li>
+        <li>It hears 2.4 GHz only, and misses frames that are too fast or too far away. So the numbers are lower limits.</li>
+        <li>Sent and received are data frames. The rough size counts each one as 1,500 bytes, which is too high for small messages.</li>
+        <li>Repeated is the share of frames that were seen to be sent again.</li>
+        <li>Private addresses change on purpose, so a device cannot be recognised by its address.</li>
+      </ul>
+    </section>
+    <footer>Made with WiScope, a passive Wi-Fi analyzer for the ESP32-S3.</footer>
+  </main>
+  <p id="problem" hidden></p>
+
+  <div id="tooltip" hidden></div>
+  <script src="/charts.js"></script>
+  <script src="/report.js"></script>
+</body>
+</html>
