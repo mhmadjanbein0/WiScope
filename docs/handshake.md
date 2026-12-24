@@ -17,10 +17,7 @@ You type the Wi-Fi password into your phone. How does the router find out that i
 
 With a real phone, WiScope heard all four within 46 ms, and Wireshark showed the same messages in the same order.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/dashboard-handshake-dark.png">
-  <img src="images/dashboard-handshake-light.png" alt="The handshake in the dashboard: each of the four messages with its explanation and the time at which it was heard." width="880">
-</picture>
+<img src="images/dashboard-handshake-dark.png" alt="The handshake in the dashboard: each of the four messages with its explanation and the time at which it was heard." width="880">
 
 *The dashboard with invented example data.*
 

@@ -29,7 +29,7 @@ PAGES = {
     "/": ("dashboard/index.html", "text/html; charset=utf-8"),
     "/style.css": ("dashboard/style.css", "text/css; charset=utf-8"),
     "/app.js": ("dashboard/app.js", "text/javascript; charset=utf-8"),
-    "/logo.svg": ("../assets/logo.svg", "image/svg+xml"),
+    "/icon.svg": ("../assets/icon.svg", "image/svg+xml"),
 }
 RANGES = (60, 300, 900)  # seconds
 

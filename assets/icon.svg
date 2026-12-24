@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="WiScope">
+  <!-- The logo for small sizes: only the frame and the signal. -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="56" y2="56">
+      <stop offset="0" stop-color="#19c4df"/><stop offset="1" stop-color="#2583cc"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="url(#g)" stroke-width="6" d="M32 4.5L55.5 18V46L32 59.5L8.5 46V18Z"/>
+    <path stroke="#1b9fd2" stroke-width="5.5" d="M18 33H22L28 21L36 43L41 33H46"/>
+  </g>
+</svg>
