@@ -104,6 +104,7 @@ fieldset input:focus-visible + span { outline: 2px solid var(--accent); outline-
 .chart text.name { fill: var(--ink); stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; paint-order: stroke; }
 #map { height: 290px; cursor: pointer; }
 #timeline, #channels, #busy { height: 220px; }
+.chart text.device { fill: var(--ink); font-size: 14px; }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 0; padding: 0; color: var(--ink-2); }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 .key.line { width: 14px; height: 2px; border-radius: 1px; vertical-align: middle; }
