@@ -1,138 +1,136 @@
 <p align="center">
-  <img src="assets/logo.svg" alt="WiScope logo" width="240">
+  <img src="assets/logo.svg" alt="WiScope logo" width="200">
 </p>
 
-# WiScope
+<h1 align="center">WiScope</h1>
 
-**Educational ESP32‑S3 Wi‑Fi security analysis & capture platform.**
+<p align="center"><strong>See what your Wi-Fi reveals, with an inexpensive ESP32-S3.</strong></p>
 
-WiScope turns an ESP32‑S3 into a standalone passive Wi‑Fi analyzer and capture station, built for *learning how wireless networks and their security actually work* — on your own hardware and your own networks.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/how-wifi-works.md">Learn how Wi-Fi works</a> ·
+  <a href="docs/experiments.md">Experiments</a> ·
+  <a href="#status">Status</a>
+</p>
 
-> ⚠ **Educational / lab use only.** WiScope is a tool for understanding 802.11, WPA2/WPA3 and RF behaviour. Only use it on networks you own or are explicitly authorized to test. Intercepting or disrupting other people's traffic is illegal in most countries.
+An ESP32-S3 listens to the Wi-Fi frames in the air and sends them over USB to your computer. There a dashboard shows networks, devices, how much each one transfers and how crowded the channels are. It is passive: it never joins a network, transmits or disturbs anything.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-  <img src="docs/images/dashboard-light.png" alt="The WiScope dashboard: networks across the band, frames over time, activity and busy time per channel, and data per device.">
-</picture>
+<img src="docs/images/dashboard-dark.png" alt="The WiScope dashboard: networks across the band, frames over time, activity and busy time per channel, and data per device.">
 
 *The dashboard with invented example data.*
 
----
-
-## Learn how it works
-
-How much can an inexpensive board find out about your Wi-Fi, just by listening? Four short pages with drawings explain it from the beginning:
-
-1. **[How Wi-Fi works](docs/how-wifi-works.md)**: channels, frames, and how devices share the air
-2. **[Promiscuous mode](docs/promiscuous-mode.md)**: how the ESP32 listens, what it cannot hear, and how to read the numbers
-3. **[The 4-way handshake](docs/handshake.md)**: how a device proves that it knows the password without sending it
-4. **[Try it yourself](docs/experiments.md)**: six experiments with your own network, and filters for Wireshark
-
----
+> [!WARNING]
+> WiScope is for learning. Use it only on networks that you own or have permission to test. Intercepting other people's traffic is illegal in most countries.
 
 ## Why this project
 
-Almost every ESP32 wireless tool out there — Marauder, Bruce, ESP32‑DIV and the rest — is built on one primitive: the ESP32 puts its Wi‑Fi radio into **promiscuous (monitor) mode** and listens to the raw 802.11 frames flying through the air. Everything else (handshake capture, traffic analysis, attacks) is built on top of that one capability.
+Almost every ESP32 wireless tool, such as Marauder, Bruce or ESP32-DIV, is built on one ability: the ESP32 can put its radio into **promiscuous mode** and listen to the raw 802.11 frames in the air. Capturing handshakes, analyzing traffic and even attacks all start there.
 
-WiScope starts by getting that foundation right — clean, modular, well documented — so that every later feature (BLE, external RF, 5 GHz, AI analysis) slots in without rewrites.
+WiScope takes that one ability and does it carefully: clean, modular, tested and well explained. The question behind it is simple. **How much can such a small board find out about your own Wi-Fi, just by listening?**
 
-## Hardware
+## What it does
 
-- **MCU:** ESP32‑S3 **N16R8** (16 MB flash, 8 MB PSRAM) — the PSRAM is what lets us buffer captured frames generously.
-- **Computer:** connected over USB. It receives the raw frames, shows the dashboard and writes the `.pcap` files, so no SD card is needed.
-- **Planned later:** ESP32‑C5 (5 GHz), external RF modules (nRF24 / CC1101), optional LCD front‑end.
+| Feature | Details |
+|---------|---------|
+| 📡 **Scans the air** | Goes through channels 1 to 13, or stays on one. Widens to 40 MHz by itself when a network uses it. |
+| 🛜 **Finds networks** | Name (SSID), address (BSSID), channel, width, signal, security and maker. |
+| 📱 **Finds devices** | Which device is on which network, its signal and who made it. |
+| 📊 **Measures data per device** | How many data frames each one sends and receives, even when the data itself is too fast for the ESP32 to read. |
+| 🚦 **Measures the channels** | Frames per second by type, and how much of the time each channel is busy. |
+| 🔑 **Follows the WPA2 handshake** | Shows each of the four EAPOL messages live, with an explanation, and tells you which ones were missed. |
+| 🖥️ **Live dashboard** | Charts and tables in the browser, light or dark, on your computer only. |
+| 🦈 **Works with Wireshark** | Every frame arrives unchanged, with its time, signal and speed. Save it as `.pcap`, or watch it live. |
+| ⏪ **Replays captures** | Plays a saved file in the dashboard, without a board. |
+| 🔌 **JSON API** | The same data for your own programs, and later for AI analysis. |
 
----
+Everything is **passive**. WiScope listens, and nothing in it asks the radio to transmit.
 
-## v1 scope (Wi‑Fi)
+### The interesting part
 
-Everything in v1 is **passive** — WiScope listens, it does not transmit or disrupt.
+The ESP32 can hardly read modern, fast Wi-Fi data. But the receiver confirms each delivery with a small, slow frame, the *block ack*, and WiScope counts those. In one test with 22 MB of traffic it counted 97% of the packets a laptop sent and 96% of those it received, although it could read only 0.03 MB of the data. [Here is how that works.](docs/promiscuous-mode.md#measuring-data-that-cannot-be-read)
 
-- **Scan the air:** channel hopping across the 2.4 GHz band.
-- **Discover Access Points:** SSID, BSSID, channel, RSSI, encryption type.
-- **Discover clients (stations)** and map which client is associated with which AP.
-- **Channel statistics:** frames per channel, and how much of the time each channel is busy.
-- **Data per device:** how many data frames each device sends and receives, and who made it.
-- **Raw frame streaming:** the ESP32 timestamps each frame when it arrives and sends it, unmodified, to the computer over USB.
-- **Capture to `.pcap`:** a program on the computer turns the raw frames into `.pcap` files to open and analyze in Wireshark.
-- **Live Wireshark capture:** the same program feeds Wireshark in real time.
-- **4‑way handshake capture:** detect and flag WPA2 **EAPOL** frames, and signal when a complete handshake has been captured for one of *your* networks — a hands‑on way to understand how WPA2 authentication actually works.
-- **Web dashboard:** a program on the computer shows live charts and tables of networks, devices and channel activity in the browser. It runs on the computer because the ESP32 has one radio: serving a page over Wi‑Fi would tie it to one channel and make it transmit.
-- **JSON API endpoint:** the same program exposes the data in a clean machine‑readable format — this is the seam the future AI analysis layer plugs into.
+## Learn how it works
 
-### Not in v1 (but the architecture is ready for them)
+Four short pages with drawings explain everything from the beginning:
 
-- BLE scanning & analysis
-- External RF modules (nRF24 / CC1101) and sub‑GHz
-- ESP32‑C5 / 5 GHz
-- AI‑powered analysis consuming the JSON API
+1. **[How Wi-Fi works](docs/how-wifi-works.md)**: channels, frames, and how devices share the air
+2. **[Promiscuous mode](docs/promiscuous-mode.md)**: how the ESP32 listens, and what it cannot hear
+3. **[The 4-way handshake](docs/handshake.md)**: how a device proves that it knows the password without sending it
+4. **[Try it yourself](docs/experiments.md)**: six experiments with your own network, and filters for Wireshark
 
-> ❌ **Out of scope by design:** RF jamming / deauth‑based disruption. These affect other people's devices and are illegal in most jurisdictions, so they are not part of WiScope's core.
+## Quick start
 
----
+You need:
 
-## Architecture
-
-<img src="docs/images/pipeline.svg" alt="A frame goes from the radio to a callback, a queue in PSRAM and the main loop, then over USB to the programs on the computer." width="880">
-
-The board only listens and passes on what it hears. The programs on the computer do the rest. [Promiscuous mode](docs/promiscuous-mode.md#the-way-of-a-frame) explains each step. New parts fit in at their own layer: other radios (nRF24, ESP32-C5) on the board, AI analysis on top of the JSON API.
-
-- **Module registry:** a Wi‑Fi "module" in v1, a BLE "module" later — same plugin philosophy as Bruce/Marauder.
-
----
-
-## Roadmap
-
-| Phase | Focus |
-|------|-------|
-| **v1** | Passive Wi‑Fi: scan, discover, capture (pcap + live Wireshark), handshake flag, web dashboard, JSON API |
-| v2 | BLE scanning & analysis module |
-| v3 | External RF modules (nRF24 / CC1101) |
-| v4 | ESP32‑C5 / 5 GHz support |
-| v5 | AI‑powered analysis over the JSON API |
-
----
-
-## Build and run
-
-The firmware uses [PlatformIO](https://platformio.org/) with the Arduino core for ESP32. The first build downloads several hundred MB of ESP32-S3 tools. The programs on the computer need Python 3.8 or newer and `pip install pyserial`.
+- An **ESP32-S3 N16R8** board (16 MB flash, 8 MB PSRAM) and a USB cable. The PSRAM holds the frames that arrive in bursts. No SD card is needed, because the computer saves the captures.
+- [PlatformIO](https://platformio.org/)
+- Python 3.8 or newer
+- Optional: [Wireshark](https://www.wireshark.org/), to open captures and to show who made a device
 
 ```
-pio run -t upload                                # build and flash
-python tools/dashboard.py                        # live dashboard in the browser
-pio device monitor                               # text mode: networks, clients, frame counts
-python tools/wiscope.py                          # save raw frames to captures/<date>.pcap
-python tools/wiscope.py --channel 6 --wireshark  # stay on one channel and watch it live
+git clone https://github.com/mhmadjanbein0/WiScope
+cd WiScope
+pip install pyserial
+pio run -t upload           # build and flash the board
+python tools/dashboard.py   # open the dashboard
 ```
 
-Run one of these at a time, because only one program can use the port.
+The first build downloads several hundred MB of ESP32-S3 tools. On Windows, build from PowerShell or VS Code, because the tool installer does not run in Git Bash.
 
-The dashboard opens at `http://127.0.0.1:8088`, and only this computer can reach it. Click a network to see its devices, or keep the radio on its channel. Add `-o captures/lab.pcap` to save every frame as well, or play a saved capture without a board:
+The dashboard opens at `http://127.0.0.1:8088`, and only your computer can reach it. The radio first goes through all channels. To study your own network, click it and keep the radio on its channel.
+
+**To see a handshake**, stay on the channel of your network, then turn Wi-Fi off and on again on one of your devices. While the radio goes through all channels, it is usually somewhere else when it happens.
+
+<details>
+<summary><strong>If something does not work</strong></summary>
+
+- **The board stays silent after flashing:** press `RST` once. This happens when it was put into download mode by hand with `BOOT`.
+- **The port is busy:** only one program can use the board at a time.
+- **The dashboard reports another version:** the board and the programs must match. Flash the board again.
+- **"Made by" is empty:** install Wireshark on the computer, because the list of makers comes from there. Private addresses, which most phones use, have no maker.
+
+</details>
+
+## Other ways to use it
 
 ```
-python tools/dashboard.py --replay captures/lab.pcap
+python tools/dashboard.py --channel 6 -o captures/lab.pcap  # stay on a channel, save everything
+python tools/dashboard.py --replay captures/lab.pcap        # play a capture, no board needed
+python tools/wiscope.py                                     # only save, to captures/<date>.pcap
+python tools/wiscope.py --channel 6 --wireshark             # watch live in Wireshark
+pio device monitor                                          # text output of the board
 ```
+
+Your own programs can read `http://127.0.0.1:8088/api/state?seconds=60` while the dashboard runs.
+
+Captures also contain your neighbours' devices, so keep them to yourself. Git ignores them in this project.
+
+## Limits
+
+- It hears 2.4 GHz only, and understands Wi-Fi 4 (802.11n) and older. It cannot read Wi-Fi 6 data.
+- One channel at a time. The data per device is complete only while the radio stays on one channel.
+- It misses fast frames from far away, so a quiet chart does not prove that the air is quiet.
 
 [How to read the numbers](docs/promiscuous-mode.md#how-to-read-the-numbers) explains what they include and what they miss.
 
-The board and the programs must be from the same version. After an update, flash the board again.
+## How it is built
 
-Other programs can read the same data from `http://127.0.0.1:8088/api/state?seconds=60`.
+<img src="docs/images/pipeline.svg" alt="A frame goes from the radio to a callback, a queue in PSRAM and the main loop, then over USB to the programs on the computer." width="880">
 
-To capture a handshake, stay on the channel of your network with `--channel` and reconnect one of your devices. While hopping, the board is usually on another channel when it happens.
+The dashboard runs on the computer because the ESP32 has one radio. To serve a page over Wi-Fi, it would have to stay on one channel and transmit.
 
-If the board stays silent after flashing, press `RST` once. This happens when it was put into download mode by hand with `BOOT`.
+The parts are separate layers, so that a new one fits in without changing the rest:
 
-The board listens on 2.4 GHz and understands Wi-Fi 4 (802.11n) and older. It widens to 40 MHz by itself when a network on the channel uses it. It cannot read Wi-Fi 6 data frames, and it misses fast frames from a transmitter that is far away.
+| Layer | Now | Later |
+|-------|-----|-------|
+| **What you see** | Web dashboard | LCD on the board |
+| **Services** | Local web server, JSON API | AI analysis |
+| **Data** | Networks, devices, usage, channels, handshakes | Bluetooth devices |
+| **Capture** | Frames over USB, `.pcap`, Wireshark | |
+| **Radio** | Wi-Fi of the ESP32-S3 | nRF24, CC1101, ESP32-C5 for 5 GHz |
 
-On Windows, build from PowerShell or VS Code. The ESP32 tool installer does not run in Git Bash.
-
-Tests that need no board:
-
-```
-pio test -e native                  # C++ libraries (needs g++)
-python -m unittest discover tools   # capture program and dashboard
-```
+<details>
+<summary><strong>What each file does</strong></summary>
 
 | Path | What it does |
 |------|--------------|
@@ -151,20 +149,43 @@ python -m unittest discover tools   # capture program and dashboard
 | `tools/dashboard/` | The page itself: HTML, CSS and JavaScript, no libraries |
 | `docs/` | How Wi-Fi, promiscuous mode and the handshake work, with drawings |
 
----
+</details>
+
+The tests need no board:
+
+```
+pio test -e native                  # C++ libraries (needs g++)
+python -m unittest discover tools   # programs on the computer
+```
 
 ## Status
 
-🚧 **In development. Capture works on a real ESP32-S3 N16R8.**
+In development. This is what has been tested:
 
-| Part of v1 | State |
-|------------|-------|
+| Part | State |
+|------|-------|
 | Promiscuous mode, channel hopping, 20/40 MHz, frame parser | Tested on the board |
-| Raw frame streaming and the `.pcap` program | Tested on the board, files checked with Wireshark |
-| Live Wireshark capture | Code written, checked with simulated frames |
-| AP and client discovery, frame counts per channel | Tested on the board |
-| Airtime per channel | Tested on the board |
-| Data per device, makers of devices | Tested on the board, counts within 4% of the laptop's own counter |
-| 4-way handshake detection and explanation | Tested on the board with a real phone, checked with Wireshark |
-| Web dashboard and JSON API | Tested on the board |
-| Documentation | Four pages in [`docs/`](docs/how-wifi-works.md) |
+| Saving `.pcap` files | Tested on the board, files checked with Wireshark |
+| Networks, devices, activity per channel | Tested on the board |
+| Data per device | Tested on the board, one test against a laptop's own counter |
+| Busy time per channel | Tested on the board, not compared with a measuring device |
+| WPA2 handshake | Tested on the board with a real phone, checked with Wireshark |
+| WPA3 handshake | Not tested |
+| Dashboard, replay and JSON API | Tested on the board, in light and dark |
+| Live view in Wireshark | Checked with simulated frames only |
+
+## Roadmap
+
+| Version | Focus |
+|---------|-------|
+| **v1** | Passive Wi-Fi on 2.4 GHz: everything above |
+| v2 | Scanning and analysis of Bluetooth Low Energy (BLE), as a module of its own next to Wi-Fi |
+| v3 | External radio modules: nRF24, and CC1101 for frequencies below 1 GHz |
+| v4 | 5 GHz with an ESP32-C5 |
+| v5 | AI analysis that reads the JSON API |
+
+**Not planned, on purpose:** jamming, deauthentication or any other attack. They affect other people's devices and are illegal in most countries.
+
+## License
+
+[MIT](LICENSE)
