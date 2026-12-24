@@ -48,11 +48,13 @@ Hiding a network does not protect it. Set it back to normal.
 
 ## Look inside with Wireshark
 
-Save a capture and open it in Wireshark:
+Watch the frames live in Wireshark, next to the dashboard, and save them too:
 
 ```
-python tools/wiscope.py --channel 6 -o captures/lab.pcap
+python tools/dashboard.py --channel 6 --wireshark -o captures/lab.pcap
 ```
+
+Wireshark needs a few seconds to open, and then it first gets everything that arrived in the meantime. When you close it, the dashboard and the file go on. You can open the saved file again later.
 
 Type one of these into the filter bar:
 

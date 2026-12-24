@@ -95,6 +95,7 @@ The dashboard opens at `http://127.0.0.1:8088`, and only your computer can reach
 
 ```
 python tools/dashboard.py --channel 6 -o captures/lab.pcap  # stay on a channel, save everything
+python tools/dashboard.py --channel 6 --wireshark           # dashboard and live Wireshark together
 python tools/dashboard.py --replay captures/lab.pcap        # play a capture, no board needed
 python tools/wiscope.py                                     # only save, to captures/<date>.pcap
 python tools/wiscope.py --channel 6 --wireshark             # watch live in Wireshark
@@ -172,7 +173,7 @@ In development. This is what has been tested:
 | WPA2 handshake | Tested on the board with a real phone, checked with Wireshark |
 | WPA3 handshake | Not tested |
 | Dashboard, replay and JSON API | Tested on the board, in light and dark |
-| Live view in Wireshark | Checked with simulated frames only |
+| Live view in Wireshark | Tested on the board, alone and together with the dashboard: Wireshark received the same frames as the file |
 
 ## Roadmap
 
