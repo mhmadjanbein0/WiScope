@@ -10,10 +10,12 @@ Needs pyserial (pip install pyserial). Ctrl+C stops the capture.
 import argparse
 import datetime
 import os
+import queue
 import shutil
 import struct
 import subprocess
 import sys
+import threading
 import time
 import zlib
 
@@ -101,11 +103,43 @@ def pcap_record(epoch_us, device_us, rssi, channel, frame, rate=0, flags=0):
     return struct.pack("<IIII", seconds, micros, len(data), len(data)) + data
 
 
-class Capture:
-    """Applies messages from the board and writes the frames to the outputs."""
+class Viewer:
+    """Passes the capture on to Wireshark from a thread of its own. Wireshark needs several
+    seconds to start, and the board does not wait."""
 
-    def __init__(self, outputs, now_us=lambda: time.time_ns() // 1000):
-        self.outputs = list(outputs)
+    def __init__(self, pipe, waiting=50_000):
+        self.open = True
+        self._pipe = pipe
+        self._records = queue.Queue(waiting)
+        self.write(pcap_header())
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def write(self, record):
+        if self.open:
+            try:
+                self._records.put_nowait(record)
+            except queue.Full:
+                self._give_up()
+
+    def _run(self):
+        while self.open:
+            try:
+                self._pipe.write(self._records.get())
+            except OSError:
+                self._give_up()
+
+    def _give_up(self):
+        self.open = False
+        print("\nWireshark was closed or stopped reading. Everything else goes on.", flush=True)
+
+
+class Capture:
+    """Applies messages from the board. Writes the frames to the file and to the viewer, if
+    there are any."""
+
+    def __init__(self, file=None, now_us=lambda: time.time_ns() // 1000):
+        self._file = file
+        self.viewer = None
         self.frames = 0
         self.lost = 0           # packets missing on the USB link
         self.board_dropped = 0  # frames the board lost because its queue was full
@@ -116,8 +150,7 @@ class Capture:
         self._clock_offset = 0
         self._next_sequence = None
         self._first_dropped = None
-        for out in self.outputs:
-            out.write(pcap_header())
+        self._write(pcap_header())
 
     def handle(self, kind, sequence, payload):
         if kind == HELLO:
@@ -152,14 +185,10 @@ class Capture:
             print(f"\n4-way handshake captured: network {network}, client {client}")
 
     def _write(self, record):
-        for out in list(self.outputs):
-            try:
-                out.write(record)
-            except OSError:
-                if len(self.outputs) == 1 or out is self.outputs[0]:
-                    raise  # the file itself failed, for example a full disk
-                self.outputs.remove(out)
-                print("\nWireshark was closed; still saving to the file.")
+        if self._file:
+            self._file.write(record)
+        if self.viewer:
+            self.viewer.write(record)
 
 
 def find_port():
@@ -183,6 +212,13 @@ def find_wireshark():
             if base and os.path.isfile(path):
                 return path
     raise SystemExit("Wireshark was not found. Install it, or leave out --wireshark.")
+
+
+def open_wireshark(program):
+    # Its own messages would fill this terminal.
+    wireshark = subprocess.Popen([program, "-k", "-i", "-"], stdin=subprocess.PIPE, bufsize=0,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return Viewer(wireshark.stdin)
 
 
 def run(port, capture, decoder, channel):
@@ -236,13 +272,10 @@ def main():
     path = args.output or datetime.datetime.now().strftime("captures/wiscope-%Y%m%d-%H%M%S.pcap")
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     decoder = Decoder()
-    capture = None
     with port, open(path, "wb") as file:
-        outputs = [file]
+        capture = Capture(file)
         if viewer:
-            live = subprocess.Popen([viewer, "-k", "-i", "-"], stdin=subprocess.PIPE, bufsize=0)
-            outputs.append(live.stdin)
-        capture = Capture(outputs)
+            capture.viewer = open_wireshark(viewer)
         print(f"Capturing from {port.port} to {path}. Ctrl+C stops.")
         try:
             run(port, capture, decoder, args.channel)
@@ -250,8 +283,9 @@ def main():
             port.write(b"text\n")
         except serial.SerialException as error:
             print(f"\nLost the board: {error}", file=sys.stderr)
-    print(f"\nSaved {capture.frames} frames and {capture.handshakes} complete handshakes to {path}. Lost: {capture.board_dropped} on the board, "
-          f"{capture.lost} on USB. Damaged packets: {decoder.damaged}.")
+    print(f"\nSaved {capture.frames} frames and {capture.handshakes} complete handshakes to "
+          f"{path}. Lost: {capture.board_dropped} on the board, {capture.lost} on USB. "
+          f"Damaged packets: {decoder.damaged}.")
 
 
 if __name__ == "__main__":

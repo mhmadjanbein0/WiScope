@@ -347,7 +347,7 @@ class BoardTest(unittest.TestCase):
             if len(attempts) == 1:
                 raise OSError("no board")
             return FakePort(written)
-        board = dashboard.Board(airmodel.Model(), wiscope.Capture([]), open_port, channel=6)
+        board = dashboard.Board(airmodel.Model(), wiscope.Capture(), open_port, channel=6)
         board.start()
         try:
             wait_for(lambda: board.message == "no board")
@@ -380,7 +380,7 @@ class ReplayTest(unittest.TestCase):
 
 class ServerTest(unittest.TestCase):
     def setUp(self):
-        self.source = dashboard.Board(airmodel.Model(), wiscope.Capture([]), None)
+        self.source = dashboard.Board(airmodel.Model(), wiscope.Capture(), None)
         self.server = dashboard.Server(0, self.source)
         threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
 

@@ -4,6 +4,7 @@
     python tools/dashboard.py                       all channels
     python tools/dashboard.py --channel 6           stay on one channel
     python tools/dashboard.py -o captures/lab.pcap  also save every frame for Wireshark
+    python tools/dashboard.py --wireshark           also show every frame live in Wireshark
     python tools/dashboard.py --replay lab.pcap     play a saved capture, no board needed
 
 Needs pyserial (pip install pyserial). Ctrl+C stops it. Only this computer can open the page.
@@ -294,6 +295,7 @@ def main():
     parser.add_argument("--channel", type=int, choices=CHANNELS, metavar="1-13",
                         help="stay on one channel (default: go through all of them)")
     parser.add_argument("-o", "--output", help="also save every frame to this .pcap file")
+    parser.add_argument("--wireshark", action="store_true", help="also show frames live")
     parser.add_argument("--replay", metavar="FILE", help="play a .pcap that WiScope saved")
     parser.add_argument("--http-port", type=int, default=8088, help="default: 8088")
     parser.add_argument("--no-browser", action="store_true", help="do not open the page")
@@ -303,25 +305,28 @@ def main():
     makers.load()
     model = Model(makers)
     file = None
+    viewer = wiscope.find_wireshark() if args.wireshark else None
     if args.replay:
-        if args.output or args.port or args.channel:
-            parser.error("--replay does not go with --port, --channel or --output")
+        if args.output or args.port or args.channel or args.wireshark:
+            parser.error("--replay does not go with --port, --channel, --output or --wireshark")
         if not os.path.isfile(args.replay):
             raise SystemExit(f"{args.replay} does not exist.")
         next(read_pcap(args.replay), None)  # complain now if it is not ours
-        source = Replay(model, wiscope.Capture([]), args.replay)
+        source = Replay(model, wiscope.Capture(), args.replay)
     else:
         open_port = serial_opener(args.port)
         if args.output:
             os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
             file = open(args.output, "wb")
-        source = Board(model, wiscope.Capture([file] if file else []), open_port, args.channel)
+        source = Board(model, wiscope.Capture(file), open_port, args.channel)
 
     try:
         server = Server(args.http_port, source)
     except OSError:
         raise SystemExit(f"Port {args.http_port} is in use. Is the dashboard already open? "
                          "Choose another one with --http-port.")
+    if viewer:
+        source.capture.viewer = wiscope.open_wireshark(viewer)
     source.start()
     url = f"http://127.0.0.1:{args.http_port}"
     print(f"Dashboard: {url}   Ctrl+C stops.", flush=True)

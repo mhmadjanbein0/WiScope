@@ -1,8 +1,11 @@
 """Tests for the capture program: python -m unittest discover tools"""
+import contextlib
 import io
 import os
 import re
 import struct
+import threading
+import time
 import unittest
 import zlib
 
@@ -39,7 +42,7 @@ def hello(sequence, device_us=0):
 def capture_of(stream, now_us=5_000_000):
     out = io.BytesIO()
     decoder = wiscope.Decoder()
-    capture = wiscope.Capture([out], now_us=lambda: now_us)
+    capture = wiscope.Capture(out, now_us=lambda: now_us)
     for message in decoder.feed(stream):
         capture.handle(*message)
     return capture, decoder, out.getvalue()
@@ -101,17 +104,66 @@ class CaptureTest(unittest.TestCase):
         capture, _, _ = capture_of(hello(0) + report + frame(2))
         self.assertEqual((capture.handshakes, capture.frames, capture.lost), (1, 1, 0))
 
-    def test_closing_wireshark_keeps_the_file(self):
-        class Closed(io.BytesIO):
+    def test_a_full_disk_stops_the_capture(self):
+        class Full(io.BytesIO):
             def write(self, data):
-                if len(data) != 24:
-                    raise BrokenPipeError()
+                raise OSError("No space left on device")
+        with self.assertRaises(OSError):
+            wiscope.Capture(Full())
+
+
+class Pipe(io.BytesIO):
+    """Stands for the pipe to Wireshark. It takes data only after `ready`."""
+
+    def __init__(self, error=None):
+        super().__init__()
+        self.ready = threading.Event()
+        self.error = error
+
+    def write(self, data):
+        self.ready.wait(5)
+        if self.error and len(data) != 24:
+            raise self.error
+        return super().write(data)
+
+
+class ViewerTest(unittest.TestCase):
+    def capture(self, pipe, waiting=100):
         out = io.BytesIO()
-        capture = wiscope.Capture([out, Closed()], now_us=lambda: 0)
+        capture = wiscope.Capture(out, now_us=lambda: 0)
+        capture.viewer = wiscope.Viewer(pipe, waiting)
         for message in wiscope.Decoder().feed(hello(0) + frame(1) + frame(2)):
             capture.handle(*message)
-        self.assertEqual(capture.frames, 2)
         self.assertEqual(len(out.getvalue()), 24 + 2 * (16 + 23 + len(ACK)))
+        return capture, out
+
+    def wait_for(self, condition):
+        end = time.monotonic() + 5
+        while not condition():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.005)
+
+    def test_the_file_does_not_wait_for_wireshark(self):
+        pipe = Pipe()
+        _, out = self.capture(pipe)
+        self.assertEqual(pipe.getvalue(), b"")
+        pipe.ready.set()  # it has started: now it gets everything from the beginning
+        self.wait_for(lambda: pipe.getvalue() == out.getvalue())
+
+    def test_closing_wireshark_changes_nothing_else(self):
+        pipe = Pipe(BrokenPipeError())
+        pipe.ready.set()
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            capture, _ = self.capture(pipe)
+            self.wait_for(lambda: "Wireshark was closed" in said.getvalue())
+        self.assertFalse(capture.viewer.open)
+
+    def test_a_stuck_wireshark_does_not_fill_the_memory(self):
+        pipe = Pipe()
+        with contextlib.redirect_stdout(io.StringIO()):
+            capture, _ = self.capture(pipe, waiting=1)
+        self.assertFalse(capture.viewer.open)
+        pipe.ready.set()
 
 
 if __name__ == "__main__":
