@@ -6,6 +6,9 @@ const SVG = "http://www.w3.org/2000/svg";
 const KINDS = [["management", "Management"], ["control", "Control"], ["data", "Data"]];
 const DIRECTIONS = [["sent", "Sent by the device"], ["received", "Received by the device"]];
 const FULL_FRAME_BYTES = 1500;
+const ROW_HEIGHT = 24;
+const LEVELS = [["Up to 10 per second", 0, 0.25], ["Up to 100", 10, 0.5], ["More than 100", 100, 1]];
+const FEW_FRAMES = 50; // below this, a percentage says nothing
 const FRESH_SECONDS = 30; // older networks leave the map and are dimmed in the table
 
 const $ = (id) => document.getElementById(id);
@@ -341,13 +344,81 @@ class BusyChart extends ColumnChart {
   }
 }
 
+// One row per device, one cell per moment. The three steps are ten times apart, because a
+// phone in a pocket and a download differ by that much.
+class DeviceChart extends Chart {
+  constructor() {
+    super("activity", { left: 230, right: 14, top: 4, bottom: 24 });
+    this.devices = [];
+    this.box.addEventListener("keydown", (event) => {
+      const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!step || !this.count()) return;
+      event.preventDefault();
+      const next = (this.active ?? -this.points()) + step * this.points();
+      if (next >= 0 && next < this.count()) this.point(next);
+    });
+  }
+
+  points() { return state.timeline.points.length; }
+  count() { return state ? this.devices.length * this.points() : 0; }
+  at(x, y) {
+    const column = Math.floor((x - this.margin.left) / this.cell);
+    const row = Math.floor((y - this.margin.top) / ROW_HEIGHT);
+    const inside = column >= 0 && column < this.points() && row >= 0 && row < this.devices.length;
+    return inside ? row * this.points() + column : null;
+  }
+
+  draw() {
+    if (!state) return;
+    this.devices = busiest().filter((c) => c.activity);
+    if (this.active !== null && this.active >= this.count()) this.point(null);
+    $("activity-empty").hidden = this.devices.length > 0;
+    this.box.hidden = this.devices.length === 0;
+    this.margin.left = this.box.clientWidth < 600 ? 110 : 230;
+    this.box.style.height = `${this.margin.top + this.devices.length * ROW_HEIGHT + this.margin.bottom}px`;
+    super.draw();
+  }
+
+  render(root) {
+    const last = this.points() - 1, step = state.timeline.step;
+    this.cell = (this.right - this.margin.left) / this.points();
+    this.devices.forEach((device, row) => {
+      const y = this.margin.top + row * ROW_HEIGHT;
+      const letters = Math.floor((this.margin.left - 12) / 7);
+      const name = deviceName(device); // the end of the address stays, it tells them apart
+      svg(root, "text", { x: 0, y: y + 16, class: "device" }, name.length > letters ? `${name.slice(0, letters - 9)}…${name.slice(-8)}` : name);
+      device.activity.forEach((rate, column) => {
+        const level = rate === null ? null : LEVELS.findLast(([, above]) => rate > above);
+        const index = row * this.points() + column;
+        svg(root, "rect", { x: this.margin.left + column * this.cell, y: y + 3, width: Math.max(1, this.cell - 1), height: ROW_HEIGHT - 6, rx: 1,
+          fill: color(level ? "accent" : "grid"), "fill-opacity": level ? level[2] : rate === null ? 0.35 : 1,
+          ...(index === this.active ? { stroke: color("ink"), "stroke-width": 1.5 } : {}) });
+      });
+    });
+    for (const [column, anchor] of [[0, "start"], [last, "end"]]) {
+      svg(root, "text", { x: column ? this.right : this.margin.left, y: this.height - 6, "text-anchor": anchor },
+        column ? "now" : ago(last * step));
+    }
+    if (this.active === null) return;
+    const device = this.devices[Math.floor(this.active / this.points())];
+    const column = this.active % this.points(), rate = device.activity[column];
+    const when = column === last ? "now" : ago((last - column) * step);
+    showTooltip(this.box, this.margin.left + column * this.cell, this.margin.top + (this.devices.indexOf(device) + 1) * ROW_HEIGHT, deviceName(device),
+      [rate === null ? ["No capture", when] : [number(rate), `data frames/s, ${when}`]]);
+  }
+}
+
 // ---- Usage ----
 
+const busiest = () => state.clients
+  .filter((c) => (!selected || c.bssid === selected) && c.sent + c.received > 0)
+  .sort((a, b) => b.sent + b.received - a.sent - a.received || a.mac.localeCompare(b.mac))
+  .slice(0, 8);
+
+const repeated = (c) => c.seen < FEW_FRAMES ? "–" : `${((c.repeated / c.seen) * 100).toFixed(1)}%`;
+
 function drawUsage() {
-  const devices = state.clients
-    .filter((c) => (!selected || c.bssid === selected) && c.sent + c.received > 0)
-    .sort((a, b) => b.sent + b.received - a.sent - a.received || a.mac.localeCompare(b.mac))
-    .slice(0, 8);
+  const devices = busiest();
   const most = Math.max(1, ...devices.map((c) => c.sent + c.received));
   const rows = new Map([...$("usage").children].map((row) => [row.dataset.key, row]));
   devices.forEach((c, index) => {
@@ -363,7 +434,8 @@ function drawUsage() {
         if (!now) return;
         showTooltip(row, row.offsetWidth * 0.4, 0, deviceName(now), [
           ...DIRECTIONS.map(([key, label]) => [number(now[key]), label.toLowerCase(), color(key)]),
-          [size((now.sent + now.received) * FULL_FRAME_BYTES), "rough size"]]);
+          [size((now.sent + now.received) * FULL_FRAME_BYTES), "rough size"],
+          [repeated(now), "sent again, or more"]]);
       };
       const hide = () => { $("tooltip").hidden = true; };
       for (const event of ["pointerenter", "focus"]) row.addEventListener(event, show);
@@ -533,7 +605,7 @@ function drawTables() {
   const clients = state.clients.filter((c) => !selected || c.bssid === selected).sort(byStrength("mac"));
   setText($("clients-count"), clients.length || "");
   fillTable($("clients"), clients, "mac", () => {
-    const row = makeRow(["mac", "", "", "", "n", "n", "n", "n"]);
+    const row = makeRow(["mac", "", "", "", "n", "n", "n", "n", "n"]);
     signalCell(row.cells[2]);
     row.cells[3].dir = "auto";
     return row;
@@ -545,7 +617,8 @@ function drawTables() {
     setText(row.cells[4], number(c.sent));
     setText(row.cells[5], number(c.received));
     setText(row.cells[6], c.sent + c.received ? size((c.sent + c.received) * FULL_FRAME_BYTES) : "–");
-    setText(row.cells[7], c.age < 5 ? "now" : ago(c.age));
+    setText(row.cells[7], repeated(c));
+    setText(row.cells[8], c.age < 5 ? "now" : ago(c.age));
     row.classList.toggle("old", c.age > 300);
   });
   const empty = document.querySelector("#clients").closest(".card").querySelector(".empty");
@@ -568,7 +641,7 @@ function drawTables() {
 
 // ---- Page ----
 
-const charts = [new MapChart(), new TimelineChart(), new ActivityChart(), new BusyChart()];
+const charts = [new MapChart(), new TimelineChart(), new ActivityChart(), new BusyChart(), new DeviceChart()];
 
 function draw() {
   const { status, tuning, totals } = state;
@@ -643,7 +716,12 @@ async function refresh() {
 }
 
 for (let c = 1; c <= 13; c++) $("channel").append(el("option", { value: c }, `Stay on channel ${c}`));
-for (const legend of document.querySelectorAll(".legend")) {
+for (const [label, , opacity] of LEVELS) {
+  const item = el("li");
+  item.append(el("span", { class: "key", style: `background:${color("accent")};opacity:${opacity}` }), label);
+  $("activity-legend").append(item);
+}
+for (const legend of document.querySelectorAll(".legend.kinds, .legend.directions")) {
   for (const [kind, label] of legend.classList.contains("kinds") ? KINDS : DIRECTIONS) {
     const item = el("li");
     item.append(el("span", { class: "key", style: `background:${color(kind)}` }), label);

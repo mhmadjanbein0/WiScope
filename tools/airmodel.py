@@ -23,7 +23,8 @@ RATE_SECONDS = 4  # one sweep over all channels takes 3.9 s
 class Frame:
     __slots__ = ("kind", "subtype", "receiver", "transmitter", "bssid", "station",
                  "from_station", "announces", "ssid", "ap_channel", "secondary", "security",
-                 "duration", "sequence", "tid", "payload", "received", "handshake")
+                 "duration", "sequence", "tid", "payload", "retry", "window", "received",
+                 "handshake")
 
     def __init__(self, kind, subtype):
         self.kind = kind
@@ -33,6 +34,8 @@ class Frame:
         self.sequence = None    # data frames that carry something: number, stream and body
         self.tid = NO_TID
         self.payload = b""
+        self.retry = False      # the sender says that it sent this frame before
+        self.window = None      # block ack: the first number that it reports on
         self.received = ()      # block ack: the numbers of the data frames that arrived
         self.handshake = None
         self.from_station = False
@@ -122,6 +125,7 @@ def _parse_block_ack(data, frame):
     frame.tid = control >> 12
     first = int.from_bytes(data[18:20], "little") >> 4
     bits = int.from_bytes(data[20:28], "little")
+    frame.window = first
     frame.received = [(first + i) & 0xFFF for i in range(64) if bits >> i & 1]
 
 
@@ -135,6 +139,7 @@ def _parse_data(data, frame, order, protected):
             return
         frame.tid = data[24] & 0x0F
     frame.sequence = int.from_bytes(data[22:24], "little") >> 4
+    frame.retry = bool(data[1] & 0x08)
     frame.payload = bytes(data[body:])
     if not protected:
         frame.handshake = handshake.parse_message(frame.payload)
@@ -206,39 +211,75 @@ class _Network:
         self.seen = 0.0
 
 
+# What a Stream knows about a number. All but UNKNOWN are counted.
+UNKNOWN, SKIPPED, MISSING, ARRIVED, REPEATED = range(5)
+
+
 class Stream:
     """Counts the frames of one numbered stream, each number once.
 
     We learn of a frame when we hear it, when it is repeated, and from every block ack that
     lists it. Numbers run from 0 to 4095 and start again.
+
+    The numbers have no holes, so they also tell how many frames we missed: 20 and then 25
+    means that there were four in between. It can be 4096 more, if the numbers went round
+    without us, so the count is never too high. Only after a long silence it might be, because
+    the device may have left, come back and started with a new number.
+
+    A block ack also shows what did not arrive: a number that it leaves out although a later
+    one is there. If that number arrives after all, the frame was sent again.
     """
-    HALF = 2048
+    REPEATS = 256       # a number this close behind the newest is an old one again
+    LONG_SILENCE = 10   # seconds
 
     def __init__(self):
+        self.seen = 0      # frames that we heard, or heard about
+        self.repeated = 0  # those of them that turned out to be sent again
         self._newest = None
-        self._seen = bytearray(4096)
+        self._heard = None  # when
+        self._state = bytearray(4096)
 
-    def add(self, numbers):
-        """Returns how many of the numbers are new."""
+    def add(self, numbers, window=None, retry=False, now=None):
+        """Returns how many frames this adds to the count. `window` is where the block ack that
+        lists the numbers begins. Without `now`, frames that we missed are not counted."""
+        if not numbers:
+            return 0
+        follows = None not in (now, self._heard) and now - self._heard <= self.LONG_SILENCE
+        self._heard = now
         if self._newest is None:
-            if not numbers:
-                return 0
             # The first block ack also lists frames from before we listened.
             self._newest = numbers[-1]
             for back in range(64):
-                self._seen[(self._newest - back) & 0xFFF] = 1
+                self._state[(self._newest - back) & 0xFFF] = ARRIVED
+            self.seen += 1
+            if retry:
+                self._state[self._newest] = REPEATED
+                self.repeated += 1
             return 1
         new = 0
         for number in numbers:
             ahead = (number - self._newest) & 0xFFF
-            if 0 < ahead < self.HALF:
-                # Moving on: the numbers half a turn away will be used again.
-                for step in range(1, ahead + 1):
-                    self._seen[(self._newest + self.HALF + step) & 0xFFF] = 0
+            if 0 < ahead <= 4096 - self.REPEATS:
+                # Moving on. What we knew about these numbers is from their last use.
+                for step in range(1, ahead):
+                    self._state[(self._newest + step) & 0xFFF] = SKIPPED if follows else UNKNOWN
+                new += ahead - 1 if follows else 0
+                self._state[number] = UNKNOWN
                 self._newest = number
-            if not self._seen[number]:
-                self._seen[number] = 1
-                new += 1
+            before = self._state[number]
+            new += before == UNKNOWN
+            self.seen += before < ARRIVED
+            if before == MISSING or retry and before != REPEATED:
+                self._state[number] = REPEATED
+                self.repeated += 1
+            elif before < ARRIVED:
+                self._state[number] = ARRIVED
+        if window is not None:
+            for step in range((numbers[-1] - window) & 0xFFF):
+                number = (window + step) & 0xFFF
+                if self._state[number] < MISSING:
+                    new += self._state[number] == UNKNOWN
+                    self._state[number] = MISSING
         return new
 
 
@@ -265,7 +306,9 @@ class _Second:
     def __init__(self, second):
         self.second = second
         self.channels = {}  # channel: [management, control, data, s listened, us busy]
-        self.clients = {}   # address: [frames sent, frames received, bytes heard of these]
+        # address: [frames sent, received, bytes heard of these, seen, repeated]
+        # The last two cover both directions, see Stream.
+        self.clients = {}
 
 
 class Model:
@@ -299,13 +342,23 @@ class Model:
             with self._lock:
                 self._counts(now, channel)[3] += seconds
 
-    def _count_delivery(self, now, client, address, sent, tid, numbers, size=0):
+    def _count_delivery(self, now, client, address, sent, frame):
         """Counts data frames once, however often and in whatever way we hear of them."""
-        new = client.streams.setdefault((sent, tid), Stream()).add(numbers)
-        if new:
-            usage = self._current(now).clients.setdefault(address, [0, 0, 0])
+        stream = client.streams.setdefault((sent, frame.tid), Stream())
+        seen, repeated = stream.seen, stream.repeated
+        if frame.sequence is None:  # a block ack
+            new = stream.add(frame.received, frame.window, now=now)
+        else:
+            # Without QoS a device numbers everything it sends together, whoever it is for.
+            new = stream.add([frame.sequence], retry=frame.retry,
+                             now=None if frame.tid == NO_TID else now)
+        seen, repeated = stream.seen - seen, stream.repeated - repeated
+        if new or seen or repeated:
+            usage = self._current(now).clients.setdefault(address, [0, 0, 0, 0, 0])
             usage[0 if sent else 1] += new
-            usage[2] += size
+            usage[2] += len(frame.payload) if seen else 0
+            usage[3] += seen
+            usage[4] += repeated
 
     def _block_ack(self, now, frame):
         """The receiver of data confirms it slowly enough for us to hear, even when the data
@@ -321,7 +374,7 @@ class Model:
         client = _entry(self._clients, station, _Client, MAX_CLIENTS)
         client.bssid = bssid
         client.seen = now
-        self._count_delivery(now, client, station, sent, frame.tid, frame.received)
+        self._count_delivery(now, client, station, sent, frame)
 
     def frame(self, now, rssi, channel, data, device_us=None, rate=0, flags=0):
         """`device_us` is when the frame began, on the board's clock. `rate` and `flags` say
@@ -363,8 +416,9 @@ class Model:
                     client.seen = now
                     if frame.sequence is not None:
                         self._count_delivery(now, client, frame.station, frame.from_station,
-                                             frame.tid, [frame.sequence], len(frame.payload))
+                                             frame)
                     if frame.handshake is not None:
+                        client.streams.clear()  # a new visit, and the numbers start anew
                         self._handshakes.observe(now, frame.bssid, frame.station,
                                                  frame.handshake,
                                                  now if device_us is None else device_us / 1e6)
@@ -379,7 +433,9 @@ class Model:
             end = int(now)  # the running second is incomplete, so rates leave it out
             usage = self._usage(history, end, seconds)
             networks = [self._network_row(now, *item) for item in self._networks.items()]
-            clients = [self._client_row(now, *item, usage.get(item[0], (0, 0, 0)))
+            activity = self._activity(history, end, seconds)
+            clients = [self._client_row(now, *item, usage.get(item[0], (0,) * 5),
+                                        activity.get(item[0]))
                        for item in self._clients.items()]
             return {
                 "networks": networks,
@@ -402,7 +458,7 @@ class Model:
                 "frames": n.frames, "age": max(0, round(now - n.seen)),
                 "clients": sum(c.bssid == bssid for c in self._clients.values())}
 
-    def _client_row(self, now, mac, c, usage):
+    def _client_row(self, now, mac, c, usage, activity):
         network = self._networks.get(c.bssid)
         return {"mac": mac_text(mac), "bssid": mac_text(c.bssid),
                 "network": network.ssid if network else None,
@@ -410,6 +466,8 @@ class Model:
                 "randomized": bool(mac[0] & 0x02),  # an address made up by software
                 "maker": self._maker(mac),
                 "sent": usage[0], "received": usage[1], "bytes_heard": usage[2],
+                "seen": usage[3], "repeated": usage[4],
+                "activity": activity,  # data frames per second, like the timeline
                 "age": max(0, round(now - c.seen))}
 
     @staticmethod
@@ -419,7 +477,7 @@ class Model:
         for entry in history:
             if end - seconds <= entry.second <= end:
                 for mac, counts in entry.clients.items():
-                    total = totals.setdefault(mac, [0, 0, 0])
+                    total = totals.setdefault(mac, [0] * 5)
                     for i, n in enumerate(counts):
                         total[i] += n
         return totals
@@ -432,8 +490,9 @@ class Model:
         return round(total / RATE_SECONDS, 1)
 
     @staticmethod
-    def _timeline(history, end, seconds, points=60):
-        """Frames per second by type, oldest first. None: before the capture began.
+    def _spans(history, end, seconds, points=60):
+        """The seconds (from, to) that each point of a line covers, oldest first. None: before
+        the capture began.
 
         Each point covers at least one sweep. Otherwise the line would jump whenever the
         radio moves between a busy and a quiet channel.
@@ -441,19 +500,37 @@ class Model:
         step = seconds // points
         window = max(step, RATE_SECONDS)
         first = history[0].second if history else end
-        per_second = {entry.second: [sum(kind) for kind in zip(*entry.channels.values())]
-                      for entry in history if entry.channels}
-        rows = []
+        spans = []
         for i in range(points):
             stop = end - (points - 1 - i) * step
             start = max(first, stop - window)
-            if stop <= start:
-                rows.append(None)
-                continue
-            covered = [per_second[s] for s in range(start, stop) if s in per_second]
-            rows.append([round(sum(c[kind] for c in covered) / (stop - start), 1)
-                         for kind in range(3)])
+            spans.append((start, stop) if start < stop else None)
+        return step, spans
+
+    def _timeline(self, history, end, seconds):
+        """Frames per second by type."""
+        step, spans = self._spans(history, end, seconds)
+        per_second = {entry.second: [sum(kind) for kind in zip(*entry.channels.values())]
+                      for entry in history if entry.channels}
+        rows = []
+        for span in spans:
+            covered = [per_second[s] for s in range(*span) if s in per_second] if span else []
+            rows.append([round(sum(c[kind] for c in covered) / (span[1] - span[0]), 1)
+                         for kind in range(3)] if span else None)
         return {"step": step, "points": rows}
+
+    def _activity(self, history, end, seconds):
+        """Data frames per second for each client that had any in the range."""
+        _, spans = self._spans(history, end, seconds)
+        per_client = {}
+        for entry in history:
+            if end - seconds - RATE_SECONDS <= entry.second < end:
+                for mac, counts in entry.clients.items():
+                    per_client.setdefault(mac, {})[entry.second] = counts[0] + counts[1]
+        return {mac: [None if span is None else
+                      round(sum(frames.get(s, 0) for s in range(*span)) / (span[1] - span[0]), 1)
+                      for span in spans]
+                for mac, frames in per_client.items()}
 
     def _channels(self, history, end, seconds):
         """Frames per second of listening, so a channel we stayed on longer is not favoured."""

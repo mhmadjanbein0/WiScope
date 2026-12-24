@@ -74,8 +74,28 @@ In the same test, the board could read only 0.03 MB of the data itself.
 
 This was one test in one place, on one channel, so your numbers may differ. The busy time could not be compared with a measuring device.
 
+### Counting what was missed too
+
+The board does not hear every block ack either. When the router is in another room, its confirmations arrive weakly and many are lost. But a device numbers its data frames one after another. If a block ack ends at 20 and the next one we hear ends at 85, then 65 frames were sent, whether we heard about them or not.
+
+We tried that with the board next to the laptop and a weak router (about -82 dBm), and compared it with the counter of the laptop's Wi-Fi card:
+
+| Packets | Wi-Fi card | WiScope | |
+|---------|-----------:|--------:|--:|
+| Sent | 3,069 | 3,026 | 99% |
+| Received | 3,393 | 3,316 | 98% |
+
+The count can only be too low, with one exception: a device that leaves and comes back starts with a new number. So WiScope starts again after a handshake and after 10 seconds of silence.
+
+### Frames that were sent again
+
+A block ack also shows what did *not* arrive. If it confirms 101, 103 and 104, then 102 is missing. When a later one confirms 102 as well, the frame was sent again. Many repeats mean a weak signal or a crowded channel, and they make Wi-Fi slow even when it is not busy.
+
+This number is only a lower limit, and the real one can be far higher. In the test above, the Wi-Fi card reported more than 300 sends that needed another try, and WiScope noticed only 35 repeats. One likely reason: when a whole group of frames is lost, nobody sends a block ack, so there is nothing to hear. Use it to compare two moments or two places, not as an exact value.
+
 ## How to read the numbers
 
+- **Repeated** is a lower limit. A high value means trouble, but a low one does not prove that all is well.
 - **Data per device** counts frames, not bytes. The rough size takes 1,500 bytes for each one, which is too high for a device that sends many small messages. While the radio goes through all channels, it misses most deliveries.
 - **How busy a channel is** is a lower limit. There can be traffic that the board does not hear.
 - **Made by** needs Wireshark on the computer, because the list of makers comes from there. Private addresses have no maker.
@@ -89,7 +109,7 @@ This is the question the project started with. Without the password, from the ou
 |-------------|----------------|
 | Networks: name, channel, security, maker | Websites, messages, passwords |
 | Devices on each network, and often who made them | Which app is being used |
-| When a device is active, and roughly how much it transfers | The name of a device or its owner |
+| When a device is active, second by second, and roughly how much it transfers | The name of a device or its owner |
 | When a device joins | The Wi-Fi password itself |
 | How crowded each channel is | Anything on 5 GHz |
 

@@ -73,12 +73,20 @@
       </section>
       <section class="card">
         <h2>Who uses the network most</h2>
-        <p class="about">Data frames delivered. Each delivery is confirmed with a small, slow frame, so the board can count data that is too fast for it to read. Counts are complete only while the radio stays on one channel.</p>
+        <p class="about">Data frames delivered. Each delivery is confirmed with a small, slow frame, so the board can count data that is too fast for it to read. Data frames are numbered, so it also counts those it missed. Counts are complete only while the radio stays on one channel.</p>
         <ul class="legend directions"></ul>
         <div id="usage"></div>
         <p class="empty" id="usage-empty">No data frames in this time.</p>
       </section>
     </div>
+
+    <section class="card">
+      <h2>When each device is active</h2>
+      <p class="about">Data frames per second for the busiest devices. The stronger the colour, the more a device sends and receives. The board needs no password for this: anybody nearby can see when your devices are in use.</p>
+      <ul class="legend" id="activity-legend"></ul>
+      <div id="activity" class="chart" tabindex="0" role="img" aria-label="Activity of each device over time. The devices table below has the totals."></div>
+      <p class="empty" id="activity-empty">No data frames in this time.</p>
+    </section>
 
     <section class="card">
       <h2>The 4-way handshake</h2>
@@ -102,10 +110,10 @@
 
     <section class="card">
       <h2>Devices <span class="count" id="clients-count"></span></h2>
-      <p class="about">Devices seen exchanging data with a network. Sent and received are data frames. The rough size counts each one as 1,500 bytes, the usual maximum, so it is too high for a device that sends many small messages. Phones and laptops often use a private address, which hides who made them.</p>
+      <p class="about">Devices seen exchanging data with a network. Sent and received are data frames. The rough size counts each one as 1,500 bytes, the usual maximum, so it is too high for a device that sends many small messages. Repeated is the share of frames that did not arrive at first and were sent again: a sign of a weak signal or a crowded channel. The real share can be much higher, because the board does not hear every failure. Phones and laptops often use a private address, which hides who made them.</p>
       <div class="scroll">
         <table id="clients">
-          <thead><tr><th>Address (MAC)</th><th>Made by</th><th>Signal</th><th>Network</th><th class="n">Sent</th><th class="n">Received</th><th class="n">Rough size</th><th class="n">Last heard</th></tr></thead>
+          <thead><tr><th>Address (MAC)</th><th>Made by</th><th>Signal</th><th>Network</th><th class="n">Sent</th><th class="n">Received</th><th class="n">Rough size</th><th class="n">Repeated</th><th class="n">Last heard</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
