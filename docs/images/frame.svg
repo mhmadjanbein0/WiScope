@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 300" role="img" aria-labelledby="t d">
+  <title id="t">The parts of a Wi-Fi data frame</title>
+  <desc id="d">The header with the addresses is always readable. The body is encrypted on a protected network. A checksum ends the frame.</desc>
+  <style>
+    svg { --card: #ffffff; --line: #c2c2c2; --ink: #191919; --ink2: #5f5f5f; --soft: #f1f1f1; --blue: #257de0; --wash: #e6f0fc; --orange: #f47230; --violet: #6a4ce2; }
+    @media (prefers-color-scheme: dark) {
+      svg { --card: #191919; --line: #555555; --ink: #efefef; --ink2: #a6a6a6; --soft: #282828; --blue: #338ced; --wash: #16304d; --orange: #e76624; --violet: #9887ef; }
+    }
+    text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .s { font-size: 12.5px; fill: var(--ink2); }
+    .b { font-weight: 650; }
+    .on { fill: #ffffff; font-weight: 650; }
+    .m { text-anchor: middle; } .e { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); }
+    .box { fill: var(--soft); stroke: var(--line); }
+    .hot { fill: var(--wash); stroke: var(--blue); }
+    .solid { fill: var(--blue); }
+    .lost { fill: none; stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .axis { stroke: var(--line); fill: none; }
+    .flow { stroke: var(--blue); stroke-width: 2; fill: none; }
+    .head { fill: var(--blue); }
+  </style>
+  <rect class="card" x="0.5" y="0.5" width="879" height="299" rx="10"/>
+  <text x="24" y="32" class="b">A data frame, from the first byte to the last</text>
+  <rect class="hot" x="24" y="86" width="70" height="54" rx="4"/>
+  <text x="59" y="110" class="b m">Type</text>
+  <text x="59" y="128" class="s m">2 bytes</text>
+  <rect class="hot" x="96" y="86" width="78" height="54" rx="4"/>
+  <text x="135" y="110" class="b m">Duration</text>
+  <text x="135" y="128" class="s m">2 bytes</text>
+  <rect class="hot" x="176" y="86" width="92" height="54" rx="4"/>
+  <text x="222" y="110" class="b m">Address 1</text>
+  <text x="222" y="128" class="s m">6 bytes</text>
+  <rect class="hot" x="270" y="86" width="92" height="54" rx="4"/>
+  <text x="316" y="110" class="b m">Address 2</text>
+  <text x="316" y="128" class="s m">6 bytes</text>
+  <rect class="hot" x="364" y="86" width="92" height="54" rx="4"/>
+  <text x="410" y="110" class="b m">Address 3</text>
+  <text x="410" y="128" class="s m">6 bytes</text>
+  <rect class="hot" x="458" y="86" width="74" height="54" rx="4"/>
+  <text x="495" y="110" class="b m">Number</text>
+  <text x="495" y="128" class="s m">2 bytes</text>
+  <rect class="box" x="534" y="86" width="254" height="54" rx="4"/>
+  <text x="661" y="110" class="b m">Body</text>
+  <text x="661" y="128" class="s m">the data itself</text>
+  <rect class="box" x="790" y="86" width="64" height="54" rx="4"/>
+  <text x="822" y="110" class="b m">Check</text>
+  <text x="822" y="128" class="s m">4 bytes</text>
+  <path class="axis" d="M24 72L532 72"/>
+  <path class="axis" d="M24 72L24 79"/>
+  <path class="axis" d="M532 72L532 79"/>
+  <text x="278" y="63" class="m">Header: anyone nearby can read it, always</text>
+  <path class="axis" d="M534 72L788 72"/>
+  <path class="axis" d="M534 72L534 79"/>
+  <path class="axis" d="M788 72L788 79"/>
+  <text x="661" y="63" class="m">Encrypted, if the network has a password</text>
+  <text x="24" y="176" class="b">Type</text>
+  <text x="112" y="176">beacon, data, acknowledgement and so on, plus flags such as “this is a repeat”</text>
+  <text x="24" y="200" class="b">Duration</text>
+  <text x="112" y="200">how long the channel stays reserved after this frame, in microseconds</text>
+  <text x="24" y="224" class="b">Addresses</text>
+  <text x="112" y="224">who receives it, who sends it, and the network or the final destination</text>
+  <text x="24" y="248" class="b">Number</text>
+  <text x="112" y="248">counts from 0 to 4095, so that repeats can be recognised</text>
+  <text x="24" y="272" class="b">Check</text>
+  <text x="112" y="272">a checksum. The radio throws away frames where it does not match</text>
+</svg>

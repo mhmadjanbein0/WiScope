@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""Live dashboard for a WiScope board, in the browser of this computer.
+
+    python tools/dashboard.py                       all channels
+    python tools/dashboard.py --channel 6           stay on one channel
+    python tools/dashboard.py -o captures/lab.pcap  also save every frame for Wireshark
+    python tools/dashboard.py --replay lab.pcap     play a saved capture, no board needed
+
+Needs pyserial (pip install pyserial). Ctrl+C stops it. Only this computer can open the page.
+The page reads GET /api/state?seconds=60, which any other program may use too.
+"""
+import argparse
+import json
+import os
+import struct
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+import wiscope
+from airmodel import CHANNELS, Model
+from makers import Makers
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGES = {
+    "/": ("dashboard/index.html", "text/html; charset=utf-8"),
+    "/style.css": ("dashboard/style.css", "text/css; charset=utf-8"),
+    "/app.js": ("dashboard/app.js", "text/javascript; charset=utf-8"),
+    "/logo.svg": ("../assets/logo.svg", "image/svg+xml"),
+}
+RANGES = (60, 300, 900)  # seconds
+
+
+class Board:
+    """Reads the board in a thread. Finds it again after a reset or a pulled cable."""
+
+    can_tune = True
+
+    def __init__(self, model, capture, open_port, channel=None):
+        self.model = model
+        self.capture = capture
+        self.locked = channel  # None: go through all channels
+        self.state, self.message = "waiting", "Looking for the board"
+        self._open_port = open_port
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(3)
+
+    def tune(self, channel):
+        self.locked = channel
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                with self._open_port() as port:
+                    self._read(port)
+            except (OSError, SystemExit) as error:  # pyserial's errors are OSErrors
+                self.state, self.message = "waiting", str(error).strip()
+            self._stop.wait(1)
+
+    @staticmethod
+    def _tune_command(channel):
+        return f"channel {channel}\n" if channel else "hop\n"
+
+    def _read(self, port):
+        decoder = wiscope.Decoder()
+        self.capture.connected = False
+        self.message = "Waiting for the board to answer"
+        last_heard = last_stats = time.monotonic()
+        last_asked, sent = float("-inf"), None
+        while not self._stop.is_set():
+            now = time.monotonic()
+            silent = now - last_heard > 3  # the board reports several times a second
+            if silent:
+                self.state, self.message = "waiting", (
+                    "The board does not answer. Is the WiScope firmware on it?")
+            wanted = self.locked
+            if (silent or not self.capture.connected) and now - last_asked > 1:
+                port.write((self._tune_command(wanted) + "stream\n").encode())
+                last_asked, sent = now, wanted
+            elif wanted != sent:
+                port.write(self._tune_command(wanted).encode())
+                sent = wanted
+            for kind, sequence, payload in decoder.feed(port.read(max(1, port.in_waiting))):
+                self.capture.handle(kind, sequence, payload)
+                if not self.capture.connected:
+                    continue
+                last_heard = time.monotonic()
+                self.state, self.message = "live", ""
+                if kind == wiscope.FRAME:
+                    header = wiscope.FRAME_HEADER
+                    device_us, rssi, channel, rate, flags = header.unpack_from(payload)
+                    self.model.frame(time.time(), rssi, channel, payload[header.size:],
+                                     device_us, rate, flags)
+                elif kind == wiscope.STATS:  # sent when the radio leaves a channel
+                    self.model.listened(time.time(), self.capture.channel,
+                                        min(last_heard - last_stats, 1))
+                    last_stats = last_heard
+        port.write(b"text\n")
+
+
+def _read_radiotap(record):
+    """(header length, device time in us, rssi, channel, rate, flags), as pcap_record wrote it."""
+    size, present, device_us, radiotap_flags, rate, frequency, rssi = struct.unpack_from(
+        "<2xHIQBBH2xb", record)
+    channel = 14 if frequency == 2484 else (frequency - 2407) // 5
+    flags = 0
+    if present & 1 << 19:
+        bits, rate = record[24], record[25]
+        flags = (wiscope.HT | (wiscope.WIDE_40_MHZ if bits & 3 else 0) |
+                 (wiscope.SHORT_GUARD if bits & 4 else 0))
+    elif radiotap_flags & 2:
+        flags = wiscope.SHORT_PREAMBLE
+    return size, device_us, rssi, channel, rate, flags
+
+
+def read_pcap(path):
+    """Yields (time in s, rssi, channel, frame, device time in us, rate, flags) from a file
+    written by WiScope. Files from older versions have rate and flags 0."""
+    with open(path, "rb") as file:
+        if file.read(24) != wiscope.pcap_header():
+            raise SystemExit(f"{path} was not written by WiScope.")
+        while len(header := file.read(16)) == 16:
+            seconds, micros, saved, _ = struct.unpack("<IIII", header)
+            record = file.read(saved)
+            if saved < 26 or len(record) < saved:
+                return  # the capture was cut off here
+            size, device_us, rssi, channel, rate, flags = _read_radiotap(record)
+            yield seconds + micros / 1e6, rssi, channel, record[size:], device_us, rate, flags
+
+
+class Replay:
+    """Plays a saved capture at its original speed."""
+
+    can_tune = False
+    locked = None
+
+    def __init__(self, model, capture, path):
+        self.model = model
+        self.capture = capture
+        self.state, self.message = "replay", f"Playing {os.path.basename(path)}"
+        self._path = path
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(3)
+
+    def _run(self):
+        offset = previous = None
+        for when, rssi, channel, frame, device_us, rate, flags in read_pcap(self._path):
+            if offset is None:
+                offset, previous = time.time() - when, when
+            wait = when + offset - time.time()
+            if wait > 0.01 and self._stop.wait(wait):
+                return
+            # The file does not say where the radio was between two frames, so this is close,
+            # not exact: count the pause for the channel of the later frame.
+            self.model.listened(time.time(), channel, min(max(when - previous, 0), 0.3))
+            self.model.frame(time.time(), rssi, channel, frame, device_us, rate, flags)
+            self.capture.frames += 1
+            self.capture.channel = channel
+            previous = when
+        self.state, self.message = "ended", "The capture has ended"
+
+
+def state(source, model, seconds):
+    capture = source.capture
+    result = model.snapshot(time.time(), seconds)
+    result.update({
+        "status": {"state": source.state, "message": source.message},
+        "tuning": {"channel": capture.channel, "locked": source.locked,
+                   "available": source.can_tune},
+        "totals": {"frames": capture.frames, "lost_on_board": capture.board_dropped,
+                   "lost_on_usb": capture.lost},
+    })
+    return result
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _reply(self, code, body, kind="application/json"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _is_local(self):
+        """Refuses requests that a web site sends here under its own name (DNS rebinding)."""
+        port = self.server.server_port
+        if self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return True
+        self._reply(403, {"error": "Open the dashboard as http://127.0.0.1"})
+        return False
+
+    def do_GET(self):
+        if not self._is_local():
+            return
+        url = urlsplit(self.path)
+        if url.path == "/api/state":
+            wanted = parse_qs(url.query).get("seconds", ["60"])[0]
+            if wanted not in map(str, RANGES):
+                self._reply(400, {"error": f"seconds must be one of {RANGES}"})
+                return
+            self._reply(200, state(self.server.source, self.server.source.model, int(wanted)))
+        elif url.path in PAGES:
+            name, kind = PAGES[url.path]
+            with open(os.path.join(HERE, name), "rb") as file:
+                self._reply(200, file.read(), kind)
+        else:
+            self._reply(404, {"error": "not found"})
+
+    def do_POST(self):
+        """POST /api/channel {"channel": 6}, or null to go through all channels."""
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            length = 0
+        # Read it before any answer: Windows drops the answer if something was left unread.
+        body = self.rfile.read(min(max(length, 0), 1000))
+        if not self._is_local():
+            return
+        # A browser sends this type to another site only after asking, and we never agree.
+        if self.headers.get("Content-Type") != "application/json":
+            self._reply(415, {"error": "send application/json"})
+            return
+        try:
+            channel = json.loads(body)["channel"]
+        except (ValueError, KeyError, TypeError):
+            channel = 0
+        if urlsplit(self.path).path != "/api/channel":
+            self._reply(404, {"error": "not found"})
+        elif channel is not None and (type(channel) is not int or channel not in CHANNELS):
+            self._reply(400, {"error": "channel must be 1-13 or null"})
+        elif not self.server.source.can_tune:
+            self._reply(409, {"error": "a replay cannot change channel"})
+        else:
+            self.server.source.tune(channel)
+            self._reply(200, {"locked": channel})
+
+    def log_message(self, *args):
+        pass  # one request per second would fill the terminal
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows this option would let a second program take over a port that is in use.
+    allow_reuse_address = os.name != "nt"
+
+    def __init__(self, port, source):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.source = source
+
+
+def serial_opener(wanted):
+    try:
+        import serial
+    except ImportError:
+        raise SystemExit("pyserial is missing. Install it with: pip install pyserial")
+
+    def open_port():
+        port = serial.Serial(baudrate=wiscope.BAUD, timeout=0.1, write_timeout=2)
+        port.port = wanted or wiscope.find_port()
+        port.dtr = port.rts = False  # on many boards these lines reset the chip
+        port.open()
+        return port
+    return open_port
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Live dashboard for a WiScope board. "
+                                                 "Use it on your own networks.")
+    parser.add_argument("--port", help="serial port, such as COM5 (default: find the board)")
+    parser.add_argument("--channel", type=int, choices=CHANNELS, metavar="1-13",
+                        help="stay on one channel (default: go through all of them)")
+    parser.add_argument("-o", "--output", help="also save every frame to this .pcap file")
+    parser.add_argument("--replay", metavar="FILE", help="play a .pcap that WiScope saved")
+    parser.add_argument("--http-port", type=int, default=8088, help="default: 8088")
+    parser.add_argument("--no-browser", action="store_true", help="do not open the page")
+    args = parser.parse_args()
+
+    makers = Makers()
+    makers.load()
+    model = Model(makers)
+    file = None
+    if args.replay:
+        if args.output or args.port or args.channel:
+            parser.error("--replay does not go with --port, --channel or --output")
+        if not os.path.isfile(args.replay):
+            raise SystemExit(f"{args.replay} does not exist.")
+        next(read_pcap(args.replay), None)  # complain now if it is not ours
+        source = Replay(model, wiscope.Capture([]), args.replay)
+    else:
+        open_port = serial_opener(args.port)
+        if args.output:
+            os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+            file = open(args.output, "wb")
+        source = Board(model, wiscope.Capture([file] if file else []), open_port, args.channel)
+
+    try:
+        server = Server(args.http_port, source)
+    except OSError:
+        raise SystemExit(f"Port {args.http_port} is in use. Is the dashboard already open? "
+                         "Choose another one with --http-port.")
+    source.start()
+    url = f"http://127.0.0.1:{args.http_port}"
+    print(f"Dashboard: {url}   Ctrl+C stops.", flush=True)
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        source.stop()
+        if file:
+            file.close()
+            print(f"Saved {source.capture.frames} frames to {args.output}.")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 520" role="img" aria-labelledby="t d">
+  <title id="t">The WPA2 4-way handshake</title>
+  <desc id="d">Four messages between a device and a network. The password itself is never sent.</desc>
+  <style>
+    svg { --card: #ffffff; --line: #c2c2c2; --ink: #191919; --ink2: #5f5f5f; --soft: #f1f1f1; --blue: #257de0; --wash: #e6f0fc; --orange: #f47230; --violet: #6a4ce2; }
+    @media (prefers-color-scheme: dark) {
+      svg { --card: #191919; --line: #555555; --ink: #efefef; --ink2: #a6a6a6; --soft: #282828; --blue: #338ced; --wash: #16304d; --orange: #e76624; --violet: #9887ef; }
+    }
+    text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .s { font-size: 12.5px; fill: var(--ink2); }
+    .b { font-weight: 650; }
+    .on { fill: #ffffff; font-weight: 650; }
+    .m { text-anchor: middle; } .e { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); }
+    .box { fill: var(--soft); stroke: var(--line); }
+    .hot { fill: var(--wash); stroke: var(--blue); }
+    .solid { fill: var(--blue); }
+    .lost { fill: none; stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .axis { stroke: var(--line); fill: none; }
+    .flow { stroke: var(--blue); stroke-width: 2; fill: none; }
+    .head { fill: var(--blue); }
+  </style>
+  <rect class="card" x="0.5" y="0.5" width="879" height="519" rx="10"/>
+  <text x="24" y="32" class="b">Joining a WPA2 network</text>
+  <rect class="box" x="130" y="52" width="200" height="50" rx="6"/>
+  <text x="230" y="73.5" class="b m">Device</text>
+  <text x="230" y="91.5" class="s m">knows the password</text>
+  <rect class="box" x="550" y="52" width="200" height="50" rx="6"/>
+  <text x="650" y="73.5" class="b m">Network</text>
+  <text x="650" y="91.5" class="s m">knows the password</text>
+  <path class="axis" d="M230 102L230 470"/>
+  <path class="axis" d="M650 102L650 470"/>
+  <path class="flow" d="M646 150L243 150"/>
+  <path class="head" d="M234 150L243.0 155.0L243.0 145.0Z"/>
+  <text x="440" y="139" class="b m">1. Random number of the network</text>
+  <text x="440" y="169" class="s m">ANonce</text>
+  <rect class="hot" x="24" y="176" width="182" height="88" rx="6"/>
+  <text x="34" y="198" class="s">Makes the key from:</text>
+  <text x="34" y="215" class="s">password + network name,</text>
+  <text x="34" y="232" class="s">both numbers,</text>
+  <text x="34" y="249" class="s">both addresses</text>
+  <path class="flow" d="M234 280L637 280"/>
+  <path class="head" d="M646 280L637.0 275.0L637.0 285.0Z"/>
+  <text x="440" y="269" class="b m">2. Random number of the device, and a proof</text>
+  <text x="440" y="299" class="s m">SNonce + MIC</text>
+  <rect class="hot" x="674" y="306" width="182" height="71" rx="6"/>
+  <text x="684" y="328" class="s">Makes the same key and</text>
+  <text x="684" y="345" class="s">checks the proof. Correct?</text>
+  <text x="684" y="362" class="s">Then the password was too.</text>
+  <path class="flow" d="M646 376L243 376"/>
+  <path class="head" d="M234 376L243.0 381.0L243.0 371.0Z"/>
+  <text x="440" y="365" class="b m">3. The network’s own proof, and the group key</text>
+  <text x="440" y="395" class="s m">MIC + encrypted key for broadcasts</text>
+  <path class="flow" d="M234 438L637 438"/>
+  <path class="head" d="M646 438L637.0 433.0L637.0 443.0Z"/>
+  <text x="440" y="427" class="b m">4. Confirmed</text>
+  <text x="440" y="457" class="s m">MIC</text>
+  <rect class="solid" x="230" y="474" width="420" height="28" rx="6"/>
+  <text x="440" y="493" class="on m">From here on, the data is encrypted</text>
+</svg>

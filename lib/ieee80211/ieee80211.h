@@ -16,6 +16,9 @@ enum class Security : uint8_t {
     Unknown, Open, Owe, Wep, Wpa, Wpa2, Wpa2Wpa3, Wpa3, Enterprise
 };
 
+// A 40 MHz network joins its channel with a second one, four channels above or below.
+enum class Secondary : uint8_t { None, Above, Below };
+
 constexpr uint8_t kSubtypeProbeResponse = 5;
 constexpr uint8_t kSubtypeBeacon = 8;
 constexpr size_t kMaxSsidLen = 32;
@@ -40,6 +43,7 @@ struct Frame {
     char ssid[kMaxSsidLen + 1];  // printable text; other bytes become '?'
     bool hiddenSsid;
     uint8_t apChannel;  // channel the AP says it is on, 0 = not given
+    Secondary secondary;  // where the other half of a 40 MHz network is
     Security security;
 
     // 4-way handshake: message number 1-4, 0 = not a handshake message.

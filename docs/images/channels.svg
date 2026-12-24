@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 350" role="img" aria-labelledby="t d">
+  <title id="t">The 13 channels of the 2.4 GHz band</title>
+  <desc id="d">Each channel is 20 MHz wide but only 5 MHz from the next, so neighbours overlap. Channels 1, 6 and 11 do not. A 40 MHz network covers half of the band.</desc>
+  <style>
+    svg { --card: #ffffff; --line: #c2c2c2; --ink: #191919; --ink2: #5f5f5f; --soft: #f1f1f1; --blue: #257de0; --wash: #e6f0fc; --orange: #f47230; --violet: #6a4ce2; }
+    @media (prefers-color-scheme: dark) {
+      svg { --card: #191919; --line: #555555; --ink: #efefef; --ink2: #a6a6a6; --soft: #282828; --blue: #338ced; --wash: #16304d; --orange: #e76624; --violet: #9887ef; }
+    }
+    text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .s { font-size: 12.5px; fill: var(--ink2); }
+    .b { font-weight: 650; }
+    .on { fill: #ffffff; font-weight: 650; }
+    .m { text-anchor: middle; } .e { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); }
+    .box { fill: var(--soft); stroke: var(--line); }
+    .hot { fill: var(--wash); stroke: var(--blue); }
+    .solid { fill: var(--blue); }
+    .lost { fill: none; stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .axis { stroke: var(--line); fill: none; }
+    .flow { stroke: var(--blue); stroke-width: 2; fill: none; }
+    .head { fill: var(--blue); }
+  </style>
+  <rect class="card" x="0.5" y="0.5" width="879" height="349" rx="10"/>
+  <text x="24" y="32" class="b">Channels overlap: only 1, 6 and 11 leave each other alone</text>
+  <path class="axis" d="M115.1 190C128.3 190 123.9 110 137.1 110L279.1 110C292.3 110 287.9 190 301.1 190"/>
+  <path class="axis" d="M161.6 190C174.8 190 170.4 110 183.6 110L325.6 110C338.8 110 334.4 190 347.6 190"/>
+  <path class="axis" d="M208.1 190C221.3 190 216.9 110 230.1 110L372.1 110C385.3 110 380.9 190 394.1 190"/>
+  <path class="axis" d="M254.6 190C267.8 190 263.4 110 276.6 110L418.6 110C431.8 110 427.4 190 440.6 190"/>
+  <path class="axis" d="M347.6 190C360.8 190 356.4 110 369.6 110L511.6 110C524.8 110 520.4 190 533.6 190"/>
+  <path class="axis" d="M394.1 190C407.3 190 402.9 110 416.1 110L558.1 110C571.3 110 566.9 190 580.1 190"/>
+  <path class="axis" d="M440.6 190C453.8 190 449.4 110 462.6 110L604.6 110C617.8 110 613.4 190 626.6 190"/>
+  <path class="axis" d="M487.1 190C500.3 190 495.9 110 509.1 110L651.1 110C664.3 110 659.9 190 673.1 190"/>
+  <path class="axis" d="M580.1 190C593.3 190 588.9 110 602.1 110L744.1 110C757.3 110 752.9 190 766.1 190"/>
+  <path class="axis" d="M626.6 190C639.8 190 635.4 110 648.6 110L790.6 110C803.8 110 799.4 190 812.6 190"/>
+  <path style="fill:var(--blue);fill-opacity:.16;stroke:var(--blue);stroke-width:2" d="M68.6 190C81.8 190 77.4 90 90.6 90L232.6 90C245.8 90 241.4 190 254.6 190"/>
+  <text x="161.6" y="80" class="b m">Channel 1</text>
+  <path style="fill:var(--blue);fill-opacity:.16;stroke:var(--blue);stroke-width:2" d="M301.1 190C314.3 190 309.9 90 323.1 90L465.1 90C478.3 90 473.9 190 487.1 190"/>
+  <text x="394.1" y="80" class="b m">Channel 6</text>
+  <path style="fill:var(--blue);fill-opacity:.16;stroke:var(--blue);stroke-width:2" d="M533.6 190C546.8 190 542.4 90 555.6 90L697.6 90C710.8 90 706.4 190 719.6 190"/>
+  <text x="626.6" y="80" class="b m">Channel 11</text>
+  <path class="axis" d="M50 190L831.2 190"/>
+  <text x="161.6" y="210" class="m">1</text>
+  <text x="208.1" y="210" class="m">2</text>
+  <text x="254.6" y="210" class="m">3</text>
+  <text x="301.1" y="210" class="m">4</text>
+  <text x="347.6" y="210" class="m">5</text>
+  <text x="394.1" y="210" class="m">6</text>
+  <text x="440.6" y="210" class="m">7</text>
+  <text x="487.1" y="210" class="m">8</text>
+  <text x="533.6" y="210" class="m">9</text>
+  <text x="580.1" y="210" class="m">10</text>
+  <text x="626.6" y="210" class="m">11</text>
+  <text x="673.1" y="210" class="m">12</text>
+  <text x="719.6" y="210" class="m">13</text>
+  <text x="161.6" y="228" class="s m">2412 MHz</text>
+  <text x="394.1" y="228" class="s m">2437 MHz</text>
+  <text x="626.6" y="228" class="s m">2462 MHz</text>
+  <text x="24" y="262" class="b">What one network takes</text>
+  <rect class="hot" x="68.6" y="276" width="186" height="24" rx="4"/>
+  <text x="161.6" y="293" class="m">20 MHz on channel 1</text>
+  <rect class="hot" x="394.1" y="276" width="372" height="24" rx="4"/>
+  <text x="580.1" y="293" class="m">40 MHz on channels 8 and 12: twice as fast, half the band</text>
+  <text x="24" y="328" class="s">WiScope listens with 40 MHz when a network on the channel uses it. With 20 MHz it would miss that network's data.</text>
+</svg>

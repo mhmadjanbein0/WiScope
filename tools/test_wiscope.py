@@ -27,12 +27,13 @@ def packet(kind, sequence, payload):
     return b"\0" + cobs_encode(body + struct.pack("<I", zlib.crc32(body))) + b"\0"
 
 
-def frame(sequence, device_us=0, data=ACK):
-    return packet(wiscope.FRAME, sequence, struct.pack("<QbB", device_us, -42, 6) + data)
+def frame(sequence, device_us=0, data=ACK, rate=48, flags=wiscope.SHORT_PREAMBLE):
+    header = wiscope.FRAME_HEADER.pack(device_us, -42, 6, rate, flags)
+    return packet(wiscope.FRAME, sequence, header + data)
 
 
 def hello(sequence, device_us=0):
-    return packet(wiscope.HELLO, sequence, struct.pack("<BQ", 1, device_us))
+    return packet(wiscope.HELLO, sequence, struct.pack("<BQ", wiscope.PROTOCOL_VERSION, device_us))
 
 
 def capture_of(stream, now_us=5_000_000):
@@ -50,7 +51,7 @@ class DecoderTest(unittest.TestCase):
             golden = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", file.read()))
         self.assertEqual(golden, frame(7, 1_000_000))
         self.assertEqual(list(wiscope.Decoder().feed(golden)),
-                         [(wiscope.FRAME, 7, struct.pack("<QbB", 1_000_000, -42, 6) + ACK)])
+                         [(wiscope.FRAME, 7, wiscope.FRAME_HEADER.pack(1_000_000, -42, 6, 48, 8) + ACK)])
 
     def test_every_length_survives_in_small_pieces(self):
         for length in (0, 1, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 508, 4091):
@@ -59,7 +60,7 @@ class DecoderTest(unittest.TestCase):
                 decoder = wiscope.Decoder()
                 got = [m for i in range(0, len(stream), 7) for m in decoder.feed(stream[i:i + 7])]
                 self.assertEqual(len(got), 1)
-                self.assertEqual(got[0][2][10:], fill * length)
+                self.assertEqual(got[0][2][12:], fill * length)
 
     def test_damage_costs_one_packet(self):
         bad = bytearray(frame(1))
@@ -77,6 +78,14 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual((seconds, micros), (5, 250_000))
         self.assertEqual((saved, original), (23 + len(ACK),) * 2)
         self.assertEqual(data[40 + 23:], ACK)
+
+    def test_pcap_says_how_the_frame_was_sent(self):
+        legacy = wiscope.pcap_record(0, 0, -42, 6, ACK, 48, wiscope.SHORT_PREAMBLE)[16:]
+        self.assertEqual((legacy[2], legacy[16], legacy[17]), (23, 2, 48))
+        self.assertEqual(legacy[23:], ACK)
+        ht = wiscope.pcap_record(0, 0, -42, 6, ACK, 7, wiscope.HT | wiscope.WIDE_40_MHZ)[16:]
+        self.assertEqual((ht[2], ht[23:26]), (26, bytes([7, 1, 7])))
+        self.assertEqual(ht[26:], ACK)
 
     def test_reset_of_the_board_is_not_counted_as_loss(self):
         capture, _, _ = capture_of(hello(0) + frame(1) + hello(0) + frame(1))

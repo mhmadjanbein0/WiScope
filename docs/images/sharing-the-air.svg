@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 350" role="img" aria-labelledby="t d">
+  <title id="t">How one delivery reserves the channel</title>
+  <desc id="d">The device asks with RTS, the network answers with CTS, fast data follows, and a block ack confirms it. The board reads everything except the fast data.</desc>
+  <style>
+    svg { --card: #ffffff; --line: #c2c2c2; --ink: #191919; --ink2: #5f5f5f; --soft: #f1f1f1; --blue: #257de0; --wash: #e6f0fc; --orange: #f47230; --violet: #6a4ce2; }
+    @media (prefers-color-scheme: dark) {
+      svg { --card: #191919; --line: #555555; --ink: #efefef; --ink2: #a6a6a6; --soft: #282828; --blue: #338ced; --wash: #16304d; --orange: #e76624; --violet: #9887ef; }
+    }
+    text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .s { font-size: 12.5px; fill: var(--ink2); }
+    .b { font-weight: 650; }
+    .on { fill: #ffffff; font-weight: 650; }
+    .m { text-anchor: middle; } .e { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); }
+    .box { fill: var(--soft); stroke: var(--line); }
+    .hot { fill: var(--wash); stroke: var(--blue); }
+    .solid { fill: var(--blue); }
+    .lost { fill: none; stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .axis { stroke: var(--line); fill: none; }
+    .flow { stroke: var(--blue); stroke-width: 2; fill: none; }
+    .head { fill: var(--blue); }
+  </style>
+  <rect class="card" x="0.5" y="0.5" width="879" height="349" rx="10"/>
+  <text x="24" y="32" class="b">One delivery, and what the board gets from it</text>
+  <text x="24" y="97" class="b">Device</text>
+  <text x="24" y="169" class="b">Network</text>
+  <path class="axis" d="M116 114L856 114"/>
+  <path class="axis" d="M116 186L856 186"/>
+  <rect class="solid" x="124" y="74" width="78" height="40" rx="4"/>
+  <text x="163" y="99" class="on m">RTS</text>
+  <text x="163" y="67" class="s m">“may I?”</text>
+  <rect class="solid" x="226" y="146" width="78" height="40" rx="4"/>
+  <text x="265" y="171" class="on m">CTS</text>
+  <text x="265" y="139" class="s m">“go ahead”</text>
+  <rect class="lost" x="328" y="74" width="360" height="40" rx="4"/>
+  <text x="508" y="99" class="b m">Up to 64 data frames in one go</text>
+  <text x="508" y="67" class="s m">very fast, often unreadable for the ESP32</text>
+  <rect class="solid" x="712" y="146" width="130" height="40" rx="4"/>
+  <text x="777" y="171" class="on m">Block ack</text>
+  <text x="777" y="139" class="s m">“I got these”</text>
+  <rect class="hot" x="304" y="214" width="538" height="26" rx="4"/>
+  <text x="573" y="232" class="m">Reserved: everyone else waits until this time is over</text>
+  <text x="24" y="232" class="b">Channel</text>
+  <rect class="solid" x="24" y="266" width="18" height="14" rx="3"/>
+  <text x="50" y="278">Slow and robust. The board reads it even from far away.</text>
+  <rect class="lost" x="24" y="292" width="18" height="14" rx="3"/>
+  <text x="50" y="304">Fast. The board may miss it.</text>
+  <text x="24" y="332" class="s">CTS tells how long the channel is taken, and the block ack lists which frames arrived. So both can be measured without reading the data.</text>
+</svg>

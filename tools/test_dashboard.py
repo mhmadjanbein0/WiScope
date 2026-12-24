@@ -1,0 +1,426 @@
+"""Tests for the dashboard program: python -m unittest discover tools"""
+import http.client
+import json
+import os
+import struct
+import tempfile
+import threading
+import time
+import unittest
+
+import airmodel
+import airtime
+import dashboard
+import handshake
+import makers
+import wiscope
+from test_wiscope import frame as frame_packet, hello, packet
+
+AP = bytes.fromhex("02aaaaaaaa01")
+PHONE = bytes.fromhex("02bbbbbbbb02")
+BROADCAST = b"\xff" * 6
+
+
+def header(fc0, fc1, a1, a2, a3):
+    return bytes([fc0, fc1, 0, 0]) + a1 + a2 + a3 + b"\0\0"
+
+
+def beacon(elements=b"", privacy=True, bssid=AP):
+    return (header(0x80, 0, BROADCAST, bssid, bssid) + b"\0" * 8 + b"\x64\0" +
+            (b"\x11\0" if privacy else b"\x01\0") + elements)
+
+
+def element(kind, body):
+    return bytes([kind, len(body)]) + body
+
+
+def rsn(*akms):
+    suites = b"".join(b"\x00\x0f\xac" + bytes([a]) for a in akms)
+    return element(48, b"\x01\0\x00\x0f\xac\x04\x01\0\x00\x0f\xac\x04" +
+                   struct.pack("<H", len(akms)) + suites)
+
+
+def numbered(head, number):
+    return head[:22] + struct.pack("<H", number << 4)
+
+
+def data_up(number=0):
+    return numbered(header(0x08, 0x41, AP, PHONE, AP), number) + b"secret"
+
+
+def data_down(number=0):
+    return numbered(header(0x08, 0x42, PHONE, AP, AP), number) + b"secret"
+
+
+def qos_up(number, tid=0, retry=False):
+    return (numbered(header(0x88, 0x49 if retry else 0x41, AP, PHONE, AP), number) +
+            bytes([tid, 0]) + b"x" * 100)
+
+
+def control(subtype, duration, receiver, transmitter=b"", rest=b""):
+    return bytes([subtype << 4 | 0x04, 0]) + struct.pack("<H", duration) + receiver + transmitter + rest
+
+
+def block_ack(receiver, transmitter, first, bits, tid=0):
+    return control(9, 0, receiver, transmitter,
+                   struct.pack("<HHQ", tid << 12 | 0x05, first << 4, bits))
+
+
+def eapol(number, counter, nonce=b"\x11" * 32):
+    info = {1: 0x008A, 2: 0x010A, 3: 0x13CA, 4: 0x030A}[number]
+    key = struct.pack(">BHHQ", 2, info, 16, counter) + nonce + bytes(48)
+    key += struct.pack(">H", 22) + bytes(22) if number in (2, 3) else struct.pack(">H", 0)
+    body = handshake.SNAP_EAPOL + struct.pack(">BBH", 2, 3, len(key)) + key
+    if number in (1, 3):
+        return header(0x08, 0x02, PHONE, AP, AP) + body
+    return header(0x08, 0x01, AP, PHONE, AP) + body
+
+
+class ParseTest(unittest.TestCase):
+    def test_beacon(self):
+        frame = airmodel.parse(beacon(element(0, b"Lab") + element(3, b"\x08") +
+                                      element(61, b"\x08\x05") + rsn(2)))
+        self.assertTrue(frame.announces)
+        self.assertEqual((frame.ssid, frame.ap_channel, frame.secondary, frame.security, frame.bssid),
+                         ("Lab", 8, 1, "WPA2", AP))
+
+    def test_40_mhz_side(self):
+        for info, side in ((0x05, 1), (0x07, -1), (0x01, 0), (0x00, 0)):
+            self.assertEqual(airmodel.parse(beacon(element(61, bytes([8, info])))).secondary, side)
+
+    def test_names(self):
+        for raw, name in ((b"", None), (b"\0\0\0", None), ("بيت".encode(), "بيت"),
+                          (b"\x1b[2J", "\ufffd[2J"), ("a\u202eb".encode(), "a\ufffdb")):
+            self.assertEqual(airmodel.parse(beacon(element(0, raw))).ssid, name)
+
+    def test_security(self):
+        wpa = element(221, b"\x00\x50\xf2\x01")
+        for elements, privacy, name in (
+                (b"", False, "Open"), (b"", True, "WEP"), (wpa, True, "WPA"), (rsn(2), True, "WPA2"),
+                (rsn(2) + wpa, True, "WPA2"), (wpa + rsn(2), True, "WPA2"), (rsn(8), True, "WPA3"),
+                (rsn(2, 8), True, "WPA2/WPA3"), (rsn(1), True, "Enterprise"), (rsn(18), True, "OWE")):
+            self.assertEqual(airmodel.parse(beacon(elements, privacy)).security, name)
+
+    def test_direction_of_data(self):
+        up, down = airmodel.parse(data_up()), airmodel.parse(data_down())
+        self.assertEqual((up.bssid, up.station, up.from_station), (AP, PHONE, True))
+        self.assertEqual((down.bssid, down.station, down.from_station), (AP, PHONE, False))
+        group = airmodel.parse(header(0x08, 0x42, BROADCAST, AP, AP))
+        self.assertIsNone(group.station)
+
+    def test_every_cut_and_random_bytes_are_safe(self):
+        full = beacon(element(0, b"Lab") + rsn(2, 8) + element(61, b"\x08\x05"))
+        for length in range(len(full)):
+            frame = airmodel.parse(full[:length])
+            self.assertEqual(frame is None, length < 36)
+        for _ in range(3000):
+            airmodel.parse(os.urandom(60))
+            airmodel.parse(full[:36] + os.urandom(40))
+
+
+class ModelTest(unittest.TestCase):
+    def setUp(self):
+        self.model = airmodel.Model()
+
+    def test_networks_and_clients(self):
+        named = beacon(element(0, b"Lab") + element(3, b"\x06") + rsn(2))
+        self.model.frame(100, -50, 7, named)
+        self.model.frame(101, -50, 7, beacon(element(0, b"") + element(3, b"\x06") + rsn(2)))
+        self.model.frame(102, -40, 6, data_down())
+        result = self.model.snapshot(105, 60)
+        network, client = result["networks"][0], result["clients"][0]
+        self.assertEqual((client["sent"], client["received"], client["bytes_heard"]), (0, 1, 6))
+        self.assertEqual((network["ssid"], network["channel"], network["clients"], network["frames"],
+                          network["age"]), ("Lab", 6, 1, 3, 3))
+        self.assertEqual((client["network"], client["rssi"], client["randomized"]), ("Lab", None, True))
+        self.model.frame(106, -40, 6, data_up())
+        self.assertEqual(self.model.snapshot(106, 60)["clients"][0]["rssi"], -40)
+
+    def test_full_table_drops_the_longest_silent(self):
+        for i in range(airmodel.MAX_NETWORKS + 1):
+            self.model.frame(100 + i, -50, 6, beacon(bssid=struct.pack(">HI", 0x0200, i)))
+        rows = self.model.snapshot(700, 60)["networks"]
+        self.assertEqual(len(rows), airmodel.MAX_NETWORKS)
+        self.assertNotIn("02:00:00:00:00:00", [row["bssid"] for row in rows])
+
+    def test_channel_rate_uses_the_time_listened(self):
+        for channel, seconds in ((1, 0.5), (6, 2.0)):
+            self.model.listened(100, channel, seconds)
+            for _ in range(10):
+                self.model.frame(100, -50, channel, beacon())
+        rows = {row["channel"]: row for row in self.model.snapshot(101, 60)["channels"]}
+        self.assertEqual((rows[1]["management"], rows[6]["management"]), (20, 5))
+        self.assertIsNone(rows[2]["management"])
+
+    def test_timeline(self):
+        for second in (100, 100, 101, 103):
+            self.model.frame(second + 0.5, -50, 6, beacon())
+        timeline = self.model.snapshot(103.9, 60)["timeline"]
+        self.assertEqual((timeline["step"], len(timeline["points"])), (1, 60))
+        # Second 103 is still running, 102 was quiet, and before 100 there was no capture.
+        # Each point is the average of up to 4 seconds.
+        self.assertEqual(timeline["points"][-4:], [None, [2, 0, 0], [1.5, 0, 0], [1, 0, 0]])
+        coarse = self.model.snapshot(103.9, 300)["timeline"]
+        self.assertEqual((coarse["step"], coarse["points"][-1]), (5, [1, 0, 0]))
+
+    def test_history_is_limited(self):
+        for second in range(0, 2000, 10):
+            self.model.frame(second, -50, 6, beacon())
+        self.assertLessEqual(len(self.model._history), airmodel.HISTORY_SECONDS // 10 + 1)
+
+
+class UsageTest(unittest.TestCase):
+    def setUp(self):
+        self.model = airmodel.Model()
+        self.model.frame(100, -50, 6, beacon(element(3, b"\x06")))
+
+    def usage(self):
+        client = self.model.snapshot(101, 60)["clients"][0]
+        return client["sent"], client["received"], client["bytes_heard"]
+
+    def test_repeats_count_once(self):
+        for frame in (qos_up(5), qos_up(5, retry=True), qos_up(6), qos_up(6, tid=3)):
+            self.model.frame(100, -50, 6, frame)
+        self.assertEqual(self.usage(), (3, 0, 300))
+
+    def test_block_acks_reveal_frames_we_did_not_hear(self):
+        self.model.frame(100, -50, 6, qos_up(10))
+        self.model.frame(100, -50, 6, block_ack(PHONE, AP, 10, 0b1111))      # 10-13 arrived
+        self.model.frame(100, -50, 6, block_ack(PHONE, AP, 10, 0b110111))    # and 14, 15
+        self.assertEqual(self.usage(), (6, 0, 100))
+        self.model.frame(100, -50, 6, block_ack(AP, PHONE, 200, (1 << 64) - 1))
+        # The first one lists old frames too, so it counts as one.
+        self.assertEqual(self.usage(), (6, 1, 100))
+        self.model.frame(100, -50, 6, block_ack(AP, PHONE, 230, (1 << 64) - 1))
+        self.assertEqual(self.usage(), (6, 31, 100))
+
+    def test_numbers_start_again_after_4095(self):
+        stream = airmodel.Stream()
+        total = sum(stream.add([n & 0xFFF]) for n in range(4000, 4000 + 10_000))
+        self.assertEqual(total, 10_000)
+
+    def test_block_ack_between_strangers_is_ignored(self):
+        self.model.frame(100, -50, 6, block_ack(PHONE, bytes.fromhex("020000000009"), 1, 1))
+        self.assertEqual(self.model.snapshot(101, 60)["clients"], [])
+
+
+class AirtimeTest(unittest.TestCase):
+    def test_durations(self):
+        # The first three were measured on the board, as the gap to the next frame.
+        for length, rate, flags, us in ((16 + 4, 12, 0, 52), (26 + 4, 12, 0, 64), (383 + 4, 2, 0, 3288),
+                                        (1500, 7, wiscope.HT, 224), (1500, 15, wiscope.HT | 2 | 4, 83.2)):
+            self.assertAlmostEqual(airtime.airtime_us(length, rate, flags), us, delta=2)
+        self.assertIsNone(airtime.airtime_us(100, 0, 0))
+
+    def add(self, clock, start, data):
+        return round(clock.add(start, len(data), 12, 0, airmodel.parse(data)))  # 6 Mbit/s
+
+    def test_reservations_cover_what_we_cannot_hear(self):
+        clock = airtime.ChannelClock()
+        rts, cts = control(11, 1000, AP, PHONE), control(12, 930, PHONE)
+        self.assertEqual(self.add(clock, 0, rts), 52)          # nobody has answered yet
+        self.assertEqual(self.add(clock, 68, cts), 68 + 44 + 930 - 52)
+        self.assertEqual(self.add(clock, 960, block_ack(PHONE, AP, 1, 1)), 0)  # inside of it
+        self.assertEqual(self.add(clock, 5000, rts), 52)       # this one stays unanswered
+        self.assertEqual(self.add(clock, 9000, rts), 52)
+
+    def test_end_of_a_reservation(self):
+        clock = airtime.ChannelClock()
+        self.add(clock, 0, control(12, 1000, PHONE))
+        self.assertLess(self.add(clock, 300, control(14, 0, BROADCAST, AP)), 0)
+
+    def test_channel_share(self):
+        model = airmodel.Model()
+        model.listened(100, 6, 1)
+        self.assertIsNone(model.snapshot(101, 60)["channels"][5]["busy"])  # no speeds: unknown
+        for i in range(100):
+            model.frame(100, -50, 6, beacon(), i * 5000, 2, 0)
+        length = len(beacon()) + 4
+        self.assertAlmostEqual(model.snapshot(101, 60)["channels"][5]["busy"],
+                               100 * (192 + 8 * length) / 10_000, delta=0.1)
+
+
+class HandshakeTest(unittest.TestCase):
+    def play(self, *messages):
+        model = airmodel.Model()
+        for i, (number, counter, *nonce) in enumerate(messages):
+            model.frame(100 + i / 100, -50, 6, eapol(number, counter, *nonce))
+        shakes = model.snapshot(101, 60)["handshakes"]
+        heard = [[m["count"] if m else 0 for m in a["messages"]] for a in shakes["attempts"]]
+        return shakes, heard
+
+    def test_complete(self):
+        shakes, heard = self.play((1, 1), (2, 1), (3, 2), (4, 2))
+        self.assertEqual((shakes["complete"], heard), (1, [[1, 1, 1, 1]]))
+        attempt = shakes["attempts"][0]
+        self.assertEqual((attempt["client"], attempt["bssid"]), (PHONE.hex(":"), AP.hex(":")))
+        self.assertEqual([m["ms"] for m in attempt["messages"]], [0, 10, 20, 30])
+        self.assertEqual(attempt["messages"][0]["nonce"], "11" * 8)
+        self.assertIsNone(attempt["messages"][3]["nonce"])
+
+    def test_times_come_from_the_board(self):
+        model = airmodel.Model()
+        model.frame(100, -50, 6, eapol(1, 1), 5_000_000, 12, 0)
+        model.frame(100, -50, 6, eapol(2, 1), 5_012_000, 12, 0)  # arrived together
+        attempt = model.snapshot(101, 60)["handshakes"]["attempts"][0]
+        self.assertEqual([m["ms"] for m in attempt["messages"][:2]], [0, 12])
+
+    def test_repeats_belong_to_the_same_attempt(self):
+        shakes, heard = self.play((1, 1), (1, 2), (2, 1), (3, 3), (3, 4), (4, 4), (4, 4))
+        self.assertEqual((shakes["complete"], heard), (1, [[2, 1, 2, 2]]))
+
+    def test_missed_messages(self):
+        for played, expected in (([(2, 1), (3, 2), (4, 2)], [0, 1, 1, 1]), ([(1, 1), (4, 2)], [1, 0, 0, 1]),
+                                 ([(1, 1), (3, 2)], [1, 0, 1, 0])):
+            shakes, heard = self.play(*played)
+            self.assertEqual((shakes["complete"], heard), (0, [expected]))
+
+    def test_a_new_attempt(self):
+        new = b"\x22" * 32
+        self.assertEqual(self.play((1, 1), (2, 1), (1, 1, new))[1], [[1, 0, 0, 0], [1, 1, 0, 0]])
+        self.assertEqual(self.play((1, 1), (2, 1), (3, 2), (4, 2), (1, 1))[1],
+                         [[1, 0, 0, 0], [1, 1, 1, 1]])
+        self.assertEqual(self.play((1, 5), (2, 9))[1], [[0, 1, 0, 0], [1, 0, 0, 0]])
+
+    def test_encrypted_or_cut_frames(self):
+        self.assertIsNone(airmodel.parse(eapol(1, 1)[:-1]).handshake)
+        secret = bytearray(eapol(1, 1))
+        secret[1] |= 0x40
+        self.assertIsNone(airmodel.parse(bytes(secret)).handshake)
+
+
+class MakersTest(unittest.TestCase):
+    def test_the_most_exact_prefix_wins(self):
+        known = makers.Makers(makers.parse_list([
+            "00:1B:C5         \tIEEERegistra\tIEEE Registration Authority",
+            "00:1B:C5:00:10/36\tOpenRB\tOpenRB.com", "not a line", "02:AA:AA\tX\tX"]))
+        self.assertEqual(known.name(bytes.fromhex("001bc5001fff")), "OpenRB.com")
+        self.assertEqual(known.name(bytes.fromhex("001bc5ffffff")), "IEEE Registration Authority")
+        self.assertIsNone(known.name(bytes.fromhex("001bc6000000")))
+        self.assertIsNone(known.name(AP))  # made up by software
+
+
+class FakePort:
+    """Answers "stream" with a hello, one frame and a report, like the board."""
+
+    def __init__(self, written):
+        self.written = written
+        self.out = b""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    @property
+    def in_waiting(self):
+        return len(self.out)
+
+    def write(self, data):
+        self.written.append(data)
+        if b"stream" in data:
+            stats = packet(wiscope.STATS, 2, struct.pack("<IIB", 1, 0, 6))
+            self.out += hello(0) + frame_packet(1, data=beacon(element(0, b"Lab"))) + stats
+
+    def read(self, size):
+        if not self.out:
+            time.sleep(0.01)
+        data, self.out = self.out[:size], self.out[size:]
+        return data
+
+
+def wait_for(condition):
+    end = time.monotonic() + 5
+    while not condition():
+        if time.monotonic() > end:
+            raise AssertionError("timed out")
+        time.sleep(0.01)
+
+
+class BoardTest(unittest.TestCase):
+    def test_reads_tunes_and_finds_the_board_again(self):
+        written, attempts = [], []
+
+        def open_port():
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise OSError("no board")
+            return FakePort(written)
+        board = dashboard.Board(airmodel.Model(), wiscope.Capture([]), open_port, channel=6)
+        board.start()
+        try:
+            wait_for(lambda: board.message == "no board")
+            wait_for(lambda: board.state == "live" and board.capture.channel == 6)
+            self.assertEqual(written[0], b"channel 6\nstream\n")
+            self.assertEqual(board.model.snapshot(time.time(), 60)["networks"][0]["ssid"], "Lab")
+            board.tune(None)
+            wait_for(lambda: written[-1] == b"hop\n")
+        finally:
+            board.stop()
+        self.assertEqual(written[-1], b"text\n")
+
+
+class ReplayTest(unittest.TestCase):
+    def test_reads_what_wiscope_writes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.pcap")
+            with open(path, "wb") as file:
+                file.write(wiscope.pcap_header())
+                file.write(wiscope.pcap_record(5_250_000, 1, -42, 13, beacon()))
+                file.write(wiscope.pcap_record(5_500_000, 9, -40, 1, beacon(), 7, 7))
+                file.write(wiscope.pcap_record(6_000_000, 2, -43, 1, beacon())[:-5])  # cut off
+            self.assertEqual(list(dashboard.read_pcap(path)), [(5.25, -42, 13, beacon(), 1, 0, 0),
+                                                                 (5.5, -40, 1, beacon(), 9, 7, 7)])
+            with open(path, "wb") as file:
+                file.write(b"something else entirely, and long")
+            with self.assertRaises(SystemExit):
+                list(dashboard.read_pcap(path))
+
+
+class ServerTest(unittest.TestCase):
+    def setUp(self):
+        self.source = dashboard.Board(airmodel.Model(), wiscope.Capture([]), None)
+        self.server = dashboard.Server(0, self.source)
+        threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True).start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def ask(self, method, path, body=None, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        connection.request(method, path, body, headers or {})
+        response = connection.getresponse()
+        content = response.read()
+        connection.close()
+        return response.status, content
+
+    def test_pages_and_state(self):
+        for path in dashboard.PAGES:
+            self.assertEqual(self.ask("GET", path)[0], 200)
+        status, body = self.ask("GET", "/api/state?seconds=300")
+        self.assertEqual((status, json.loads(body)["timeline"]["step"]), (200, 5))
+        self.assertEqual(self.ask("GET", "/api/state?seconds=7")[0], 400)
+        for path in ("/dashboard.py", "/../wiscope.py", "/%2e%2e/wiscope.py"):
+            self.assertEqual(self.ask("GET", path)[0], 404)
+
+    def test_tuning(self):
+        kind = {"Content-Type": "application/json"}
+        self.assertEqual(self.ask("POST", "/api/channel", '{"channel": 6}', kind)[0], 200)
+        self.assertEqual(self.source.locked, 6)
+        for body in ('{"channel": 14}', '{"channel": true}', '{"channel": "6"}', "[]", "nonsense", ""):
+            self.assertEqual(self.ask("POST", "/api/channel", body, kind)[0], 400, body)
+        self.assertEqual(self.source.locked, 6)
+        self.assertEqual(self.ask("POST", "/api/channel", '{"channel": null}', kind)[0], 200)
+        self.assertIsNone(self.source.locked)
+
+    def test_other_web_sites_are_refused(self):
+        self.assertEqual(self.ask("GET", "/api/state", headers={"Host": "evil.example"})[0], 403)
+        plain = {"Content-Type": "text/plain"}  # what a form on another site could send
+        self.assertEqual(self.ask("POST", "/api/channel", '{"channel": 6}', plain)[0], 415)
+        self.assertIsNone(self.source.locked)
+
+
+if __name__ == "__main__":
+    unittest.main()

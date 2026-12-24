@@ -16,6 +16,7 @@ struct AccessPoint {
     char ssid[ieee80211::kMaxSsidLen + 1];  // empty while the name is hidden
     uint8_t channel;
     int8_t rssi;
+    ieee80211::Secondary secondary;
     ieee80211::Security security;
     uint32_t seenMs;
 };
@@ -42,6 +43,9 @@ public:
     size_t accessPointCount() const { return accessPointCount_; }
     const AccessPoint& accessPoint(size_t i) const { return accessPoints_[i]; }
     const AccessPoint* findAccessPoint(const uint8_t* bssid) const;
+    // Where to widen the radio to 40 MHz on this channel: the side that the strongest
+    // 40 MHz network uses. A 20 MHz radio misses the data frames of such a network.
+    ieee80211::Secondary secondaryFor(uint8_t channel) const;
     size_t clientCount() const { return clientCount_; }
     const Client& client(size_t i) const { return clients_[i]; }
 

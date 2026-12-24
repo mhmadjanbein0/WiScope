@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WiScope</title>
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <img src="/logo.svg" alt="" width="34" height="43">
+    <h1>WiScope</h1>
+    <p id="status" class="status" role="status"><span class="icon" aria-hidden="true"></span><span class="text">Connecting</span></p>
+  </header>
+
+  <main>
+    <div class="controls">
+      <label>Radio
+        <select id="channel">
+          <option value="">All channels, one after another</option>
+        </select>
+      </label>
+      <fieldset id="range">
+        <legend>Count over the last</legend>
+        <label><input type="radio" name="range" value="60" checked><span>1 min</span></label>
+        <label><input type="radio" name="range" value="300"><span>5 min</span></label>
+        <label><input type="radio" name="range" value="900"><span>15 min</span></label>
+      </fieldset>
+      <div id="selection" hidden>
+        <strong dir="auto"></strong>
+        <button type="button" id="stay"></button>
+        <button type="button" id="clear">Show all networks</button>
+      </div>
+    </div>
+
+    <dl class="tiles">
+      <div><dt>Networks</dt><dd id="t-networks">–</dd></div>
+      <div><dt>Devices</dt><dd id="t-clients">–</dd></div>
+      <div><dt>Frames per second</dt><dd id="t-rate">–</dd></div>
+      <div><dt>Complete handshakes</dt><dd id="t-handshakes">–</dd></div>
+      <div><dt>Frames captured</dt><dd id="t-frames">–</dd><dd class="note" id="t-lost"></dd></div>
+    </dl>
+
+    <section class="card">
+      <h2>Networks across the 2.4 GHz band</h2>
+      <p class="about">Each shape is one network. Its height is the signal strength where the board is, and its width is the part of the band it uses. Shapes that overlap have to share the air.</p>
+      <div id="map" class="chart" tabindex="0" role="img" aria-label="Networks by channel and signal strength. The networks table below has the same data."></div>
+    </section>
+
+    <div class="pair">
+      <section class="card">
+        <h2>Frames over time</h2>
+        <p class="about">Frames per second, averaged over at least 4 seconds: the time of one round through all channels.</p>
+        <ul class="legend kinds"></ul>
+        <div id="timeline" class="chart" tabindex="0" role="img" aria-label="Frames per second over time, by type"></div>
+        <details><summary>Show as a table</summary><div class="scroll"><table id="timeline-table"><thead><tr><th>Time</th><th class="n">Management</th><th class="n">Control</th><th class="n">Data</th></tr></thead><tbody></tbody></table></div></details>
+      </section>
+      <section class="card">
+        <h2>Activity per channel</h2>
+        <p class="about">Frames per second of listening, so channels compare fairly.</p>
+        <ul class="legend kinds"></ul>
+        <div id="channels" class="chart" tabindex="0" role="img" aria-label="Frames per second of listening on each channel, by type"></div>
+        <details><summary>Show as a table</summary><div class="scroll"><table id="channels-table"><thead><tr><th>Channel</th><th class="n">Management</th><th class="n">Control</th><th class="n">Data</th><th class="n">Busy</th><th class="n">Listened</th></tr></thead><tbody></tbody></table></div></details>
+      </section>
+    </div>
+
+    <div class="pair">
+      <section class="card">
+        <h2>How busy each channel is</h2>
+        <p class="about">Share of the time in which somebody was sending. Only one device can send at a time, so a busy channel makes everyone on it wait. The real value can be higher, because the board does not hear everything.</p>
+        <div id="busy" class="chart" tabindex="0" role="img" aria-label="Share of the time each channel is busy. The table under Activity per channel has the same data."></div>
+      </section>
+      <section class="card">
+        <h2>Who uses the network most</h2>
+        <p class="about">Data frames delivered. Each delivery is confirmed with a small, slow frame, so the board can count data that is too fast for it to read. Counts are complete only while the radio stays on one channel.</p>
+        <ul class="legend directions"></ul>
+        <div id="usage"></div>
+        <p class="empty" id="usage-empty">No data frames in this time.</p>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>The 4-way handshake</h2>
+      <p class="about">This is how a device joins a WPA2 network. Both sides prove that they know the password without ever sending it, and agree on a fresh key for this visit.</p>
+      <div id="attempt-row"><label>Heard <select id="attempt"></select></label> <span id="attempt-result"></span></div>
+      <p id="handshake-hint" class="hint">None heard yet. Keep the radio on the channel of your own network, then turn Wi-Fi off and on again on one of your devices.</p>
+      <ol id="steps"></ol>
+      <p class="about"><strong>Why the password still matters:</strong> somebody who records messages 1 and 2 can take them home and try passwords against the proof, as fast as their computer allows. A long, unusual password makes that hopeless. WPA3 adds a step before this one, so that a recording is no longer enough to test guesses.</p>
+    </section>
+
+    <section class="card">
+      <h2>Networks <span class="count" id="networks-count"></span></h2>
+      <div class="scroll">
+        <table id="networks">
+          <thead><tr><th>Name</th><th>Signal</th><th class="n">Channel</th><th class="n">Width</th><th>Security</th><th class="n">Devices</th><th>Made by</th><th>Address (BSSID)</th><th class="n">Last heard</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty">No networks heard yet.</p>
+    </section>
+
+    <section class="card">
+      <h2>Devices <span class="count" id="clients-count"></span></h2>
+      <p class="about">Devices seen exchanging data with a network. Sent and received are data frames. The rough size counts each one as 1,500 bytes, the usual maximum, so it is too high for a device that sends many small messages. Phones and laptops often use a private address, which hides who made them.</p>
+      <div class="scroll">
+        <table id="clients">
+          <thead><tr><th>Address (MAC)</th><th>Made by</th><th>Signal</th><th>Network</th><th class="n">Sent</th><th class="n">Received</th><th class="n">Rough size</th><th class="n">Last heard</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty">No devices heard yet. They appear when they send or receive data.</p>
+    </section>
+  </main>
+
+  <div id="tooltip" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>

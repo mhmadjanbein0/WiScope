@@ -17,9 +17,14 @@ import sys
 import time
 import zlib
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 HELLO, FRAME, STATS, HANDSHAKE = 1, 2, 3, 4
 BAUD = 921600
+
+# How a frame was sent: the flags in lib/wire/wire.h.
+HT, WIDE_40_MHZ, SHORT_GUARD, SHORT_PREAMBLE = 1, 2, 4, 8
+FRAME_HEADER = struct.Struct("<QbBBB")  # device time us, RSSI, channel, rate, flags
+
 MAX_PACKET = 8192  # longer than any real packet; bounds memory if the input is noise
 
 # USB vendor ids: Espressif native USB, WCH (CH34x) and Silicon Labs (CP210x) bridges.
@@ -75,12 +80,22 @@ def pcap_header():
     return struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, SNAPLEN, LINKTYPE_IEEE802_11_RADIOTAP)
 
 
-def pcap_record(epoch_us, device_us, rssi, channel, frame):
+def pcap_record(epoch_us, device_us, rssi, channel, frame, rate=0, flags=0):
     """One pcap record. The radiotap header carries what the radio knew about the frame."""
     frequency = 2484 if channel == 14 else 2407 + 5 * channel
     present = 1 << 0 | 1 << 1 | 1 << 3 | 1 << 5  # TSFT, flags, channel, signal in dBm
-    radiotap = struct.pack("<BBHIQBxHHb", 0, 0, 23, present, device_us, 0,
-                           frequency, 0x0080, rssi)  # 0x0080 = 2.4 GHz
+    mcs = b""
+    legacy_rate = 0
+    if flags & HT:
+        present |= 1 << 19
+        mcs = bytes([0x07,  # the bandwidth, the MCS number and the guard interval are known
+                     (1 if flags & WIDE_40_MHZ else 0) | (4 if flags & SHORT_GUARD else 0), rate])
+    elif rate:
+        present |= 1 << 2
+        legacy_rate = rate
+    radiotap = struct.pack("<BBHIQBBHHb", 0, 0, 23 + len(mcs), present, device_us,
+                           2 if flags & SHORT_PREAMBLE else 0, legacy_rate,
+                           frequency, 0x0080, rssi) + mcs  # 0x0080 = 2.4 GHz
     data = radiotap + frame
     seconds, micros = divmod(epoch_us, 1_000_000)
     return struct.pack("<IIII", seconds, micros, len(data), len(data)) + data
@@ -122,9 +137,9 @@ class Capture:
         self.lost += (sequence - self._next_sequence) & 0xFFFFFFFF
         self._next_sequence = (sequence + 1) & 0xFFFFFFFF
         if kind == FRAME:
-            device_us, rssi, channel = struct.unpack_from("<QbB", payload)
+            device_us, rssi, channel, rate, flags = FRAME_HEADER.unpack_from(payload)
             self._write(pcap_record(device_us + self._clock_offset, device_us, rssi, channel,
-                                    payload[10:]))
+                                    payload[FRAME_HEADER.size:], rate, flags))
             self.frames += 1
         elif kind == STATS:
             _, dropped, self.channel = struct.unpack_from("<IIB", payload)

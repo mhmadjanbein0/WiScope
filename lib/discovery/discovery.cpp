@@ -71,6 +71,20 @@ const AccessPoint* Table::findAccessPoint(const uint8_t* bssid) const {
     return find(accessPoints_, accessPointCount_, bssid);
 }
 
+ieee80211::Secondary Table::secondaryFor(uint8_t channel) const {
+    using ieee80211::Secondary;
+    const AccessPoint* best = nullptr;
+    for (size_t i = 0; i < accessPointCount_; ++i) {
+        const AccessPoint& ap = accessPoints_[i];
+        // Both halves must be inside channels 1-13, whatever the beacon claims.
+        const bool usable = (ap.secondary == Secondary::Above && channel + 4 <= 13) ||
+                            (ap.secondary == Secondary::Below && channel >= 1 + 4);
+        if (ap.channel != channel || !usable) continue;
+        if (best == nullptr || ap.rssi > best->rssi) best = &ap;
+    }
+    return best != nullptr ? best->secondary : Secondary::None;
+}
+
 bool Table::observe(const Frame& frame, int8_t rssi, uint8_t radioChannel, uint32_t nowMs) {
     const bool announcesNetwork = frame.type == ieee80211::FrameType::Management &&
                                   !frame.isProtected &&
@@ -87,6 +101,7 @@ bool Table::observe(const Frame& frame, int8_t rssi, uint8_t radioChannel, uint3
         // Neighbouring channels overlap, so trust the AP over where our radio was.
         ap->channel = frame.apChannel != 0 ? frame.apChannel : radioChannel;
         ap->rssi = rssi;
+        ap->secondary = frame.secondary;
         ap->security = frame.security;
         ap->seenMs = nowMs;
         return false;
