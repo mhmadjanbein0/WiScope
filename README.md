@@ -15,7 +15,7 @@
 
 An ESP32-S3 listens to the Wi-Fi frames in the air and sends them over USB to your computer. There a dashboard shows networks, devices, how much each one transfers and how crowded the channels are. It is passive: it never joins a network, transmits or disturbs anything.
 
-<img src="docs/images/dashboard-dark.png" alt="The WiScope dashboard: networks across the band, frames over time, activity and busy time per channel, and data per device.">
+<img src="docs/images/dashboard-dark.png" alt="The WiScope dashboard: networks across the band, frames over time, activity and busy time per channel, data per device, and when each device is active.">
 
 *The dashboard with invented example data.*
 
@@ -35,7 +35,7 @@ WiScope takes that one ability and does it carefully: clean, modular, tested and
 | 📡 **Scans the air** | Goes through channels 1 to 13, or stays on one. Widens to 40 MHz by itself when a network uses it. |
 | 🛜 **Finds networks** | Name (SSID), address (BSSID), channel, width, signal, security and maker. |
 | 📱 **Finds devices** | Which device is on which network, its signal and who made it. |
-| 📊 **Measures data per device** | How many data frames each one sends and receives, even when the data itself is too fast for the ESP32 to read. |
+| 📊 **Measures data per device** | How many data frames each one sends and receives, how many had to be sent again, and when it is active. This works even when the data itself is too fast for the ESP32 to read. |
 | 🚦 **Measures the channels** | Frames per second by type, and how much of the time each channel is busy. |
 | 🔑 **Follows the WPA2 handshake** | Shows each of the four EAPOL messages live, with an explanation, and tells you which ones were missed. |
 | 🖥️ **Live dashboard** | Charts and tables in the browser, light or dark, on your computer only. |
@@ -48,7 +48,7 @@ Everything is **passive**. WiScope listens, and nothing in it asks the radio to 
 
 ### The interesting part
 
-The ESP32 can hardly read modern, fast Wi-Fi data. But the receiver confirms each delivery with a small, slow frame, the *block ack*, and WiScope counts those. In one test with 22 MB of traffic it counted 97% of the packets a laptop sent and 96% of those it received, although it could read only 0.03 MB of the data. [Here is how that works.](docs/promiscuous-mode.md#measuring-data-that-cannot-be-read)
+The ESP32 can hardly read modern, fast Wi-Fi data. But the receiver confirms each delivery with a small, slow frame, the *block ack*, and WiScope counts those. In a test next to a laptop it counted 99% of the packets the laptop sent and 98% of those it received. In an earlier test, with 22 MB of traffic, it could read only 0.03 MB of the data itself. [Here is how that works.](docs/promiscuous-mode.md#measuring-data-that-cannot-be-read)
 
 ## Learn how it works
 
@@ -119,7 +119,9 @@ Captures also contain your neighbours' devices, so keep them to yourself. Git ig
 
 ## How it is built
 
-<img src="docs/images/pipeline.svg" alt="A frame goes from the radio to a callback, a queue in PSRAM and the main loop, then over USB to the programs on the computer." width="880">
+<img src="docs/images/architecture.svg" alt="The ESP32-S3 captures frames, reads them and sends them over USB. On the computer, a receiver passes them to a capture file, to Wireshark and to a model. A local web server turns the model into the dashboard, the report and a JSON API." width="880">
+
+What happens inside the board, step by step, is in [Promiscuous mode](docs/promiscuous-mode.md).
 
 The dashboard runs on the computer because the ESP32 has one radio. To serve a page over Wi-Fi, it would have to stay on one channel and transmit.
 
@@ -165,14 +167,15 @@ python -m unittest discover tools   # programs on the computer
 
 ## Status
 
-In development. This is what has been tested:
+Version 1.0. This is what has been tested:
 
 | Part | State |
 |------|-------|
 | Promiscuous mode, channel hopping, 20/40 MHz, frame parser | Tested on the board |
 | Saving `.pcap` files | Tested on the board, files checked with Wireshark |
 | Networks, devices, activity per channel | Tested on the board |
-| Data per device | Tested on the board, one test against a laptop's own counter |
+| Data per device | Tested on the board, two tests against the counters of a laptop |
+| Repeated frames | Tested on the board, but only a lower limit: the laptop reported far more |
 | Busy time per channel | Tested on the board, not compared with a measuring device |
 | WPA2 handshake | Tested on the board with a real phone, checked with Wireshark |
 | WPA3 handshake | Not tested |
@@ -184,7 +187,7 @@ In development. This is what has been tested:
 
 | Version | Focus |
 |---------|-------|
-| **v1** | Passive Wi-Fi on 2.4 GHz: everything above |
+| **v1** (now) | Passive Wi-Fi on 2.4 GHz: everything above |
 | v2 | Scanning and analysis of Bluetooth Low Energy (BLE), as a module of its own next to Wi-Fi |
 | v3 | External radio modules: nRF24, and CC1101 for frequencies below 1 GHz |
 | v4 | 5 GHz with an ESP32-C5 |
