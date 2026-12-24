@@ -1,0 +1,215 @@
+// WiScope firmware: listens to 802.11 frames on channels 1-13.
+//
+// Text mode (after a reset): prints a sample of the frames and, after each sweep, the
+// networks and clients heard so far and a count of frames per channel. Stream mode: sends every frame, raw, to tools/wiscope.py.
+//
+// Commands, one per line:
+//   stream       send raw frames to the port the command came from
+//   text         back to text mode
+//   channel <n>  stay on channel n
+//   hop          go through all channels again
+#include <Arduino.h>
+#include <esp_timer.h>
+
+#include "capture.h"
+#include "console.h"
+#include "discovery.h"
+#include "ieee80211.h"
+#include "wire.h"
+
+namespace {
+
+constexpr uint8_t kFirstChannel = 1;
+constexpr uint8_t kLastChannel = 13;
+// An AP sends a beacon about every 102 ms, so 300 ms gives us two or three chances.
+constexpr uint32_t kDwellMs = 300;
+// A busy channel has hundreds of frames per second, more than the serial port can print.
+constexpr uint32_t kLinesPerChannel = 4;
+
+struct ChannelCount {
+    uint32_t management, control, data, malformed;
+};
+
+ChannelCount counts[kLastChannel + 1];
+uint8_t channel = kFirstChannel;
+discovery::Table table;
+uint32_t channelStartedMs = 0;
+uint32_t linesPrinted = 0;
+bool running = false;
+bool hopping = true;
+Print* streamTo = nullptr;  // null in text mode
+uint32_t sequence = 0;
+uint8_t packet[wire::kMaxPacketLen];
+
+void printFrame(const capture::FrameRecord& record, const ieee80211::Frame& frame) {
+    char from[18], to[18];
+    ieee80211::formatMac(frame.transmitter, from);
+    ieee80211::formatMac(frame.receiver, to);
+    console::printf("ch%-2u %4d dBm %4u B  %-13s %-17s -> %-17s", record.channel, record.rssi,
+                    record.length, ieee80211::subtypeName(frame.type, frame.subtype), from, to);
+    if (frame.hasSsid) {
+        if (frame.hiddenSsid) {
+            console::printf("  (hidden network)");
+        } else {
+            console::printf("  \"%s\"", frame.ssid);
+        }
+        if (frame.apChannel != 0) console::printf(" on ch%u", frame.apChannel);
+    }
+    console::printf("\n");
+}
+
+void sendFrame(const capture::FrameRecord& record) {
+    const size_t n = wire::encodeFrame(sequence++, record.timestampUs, record.rssi, record.channel,
+                                       record.data, record.length, packet, sizeof(packet));
+    streamTo->write(packet, n);
+}
+
+void sendStats() {
+    const capture::Stats stats = capture::stats();
+    const size_t n = wire::encodeStats(sequence++, stats.received, stats.dropped, channel, packet,
+                                       sizeof(packet));
+    streamTo->write(packet, n);
+}
+
+void reportHandshake(const ieee80211::Frame& frame) {
+    if (streamTo != nullptr) {
+        const size_t n = wire::encodeHandshake(sequence++, frame.bssid, frame.station, packet,
+                                               sizeof(packet));
+        streamTo->write(packet, n);
+        return;
+    }
+    char network[18], client[18];
+    ieee80211::formatMac(frame.bssid, network);
+    ieee80211::formatMac(frame.station, client);
+    console::printf("*** 4-way handshake: network %s, client %s ***\n", network, client);
+}
+
+void handle(const capture::FrameRecord& record) {
+    if (streamTo != nullptr) sendFrame(record);  // even if we cannot parse it: Wireshark may
+
+    if (record.channel < kFirstChannel || record.channel > kLastChannel) return;
+    ChannelCount& count = counts[record.channel];
+    ieee80211::Frame frame;
+    if (!ieee80211::parse(record.data, record.length, frame)) {
+        count.malformed++;
+        return;
+    }
+    switch (frame.type) {
+        case ieee80211::FrameType::Management: count.management++; break;
+        case ieee80211::FrameType::Control: count.control++; break;
+        case ieee80211::FrameType::Data: count.data++; break;
+        default: break;
+    }
+    const uint32_t nowMs = record.timestampUs / 1000;
+    if (table.observe(frame, record.rssi, record.channel, nowMs)) reportHandshake(frame);
+
+    // Control frames are most of the traffic and say little, so they are only counted.
+    if (streamTo == nullptr && frame.type != ieee80211::FrameType::Control &&
+        linesPrinted < kLinesPerChannel) {
+        linesPrinted++;
+        printFrame(record, frame);
+    }
+}
+
+void printTable() {
+    const uint32_t nowMs = esp_timer_get_time() / 1000;
+    char mac[18], network[18];
+    console::printf("\nNetworks: %u\n", (unsigned)table.accessPointCount());
+    for (size_t i = 0; i < table.accessPointCount(); ++i) {
+        const discovery::AccessPoint& ap = table.accessPoint(i);
+        ieee80211::formatMac(ap.bssid, mac);
+        console::printf("  %s  ch%-2u %4d dBm  %-10s %4us ago  %s\n", mac, ap.channel, ap.rssi,
+                        ieee80211::securityName(ap.security), (unsigned)((nowMs - ap.seenMs) / 1000),
+                        ap.ssid[0] ? ap.ssid : "(hidden)");
+    }
+    console::printf("Clients: %u\n", (unsigned)table.clientCount());
+    for (size_t i = 0; i < table.clientCount(); ++i) {
+        const discovery::Client& client = table.client(i);
+        const discovery::AccessPoint* ap = table.findAccessPoint(client.bssid);
+        ieee80211::formatMac(client.mac, mac);
+        ieee80211::formatMac(client.bssid, network);
+        console::printf("  %s  on %s %s\n", mac, network, ap != nullptr ? ap->ssid : "");
+    }
+}
+
+void printSweep() {
+    printTable();
+    console::printf("\n ch   mgmt   ctrl   data    bad\n");
+    for (uint8_t c = kFirstChannel; c <= kLastChannel; ++c) {
+        const ChannelCount& n = counts[c];
+        console::printf("%3u %6u %6u %6u %6u\n", c, (unsigned)n.management, (unsigned)n.control,
+                        (unsigned)n.data, (unsigned)n.malformed);
+        counts[c] = {};
+    }
+    const capture::Stats stats = capture::stats();
+    console::printf("since boot: %u frames heard, %u dropped\n\n", (unsigned)stats.received,
+                    (unsigned)stats.dropped);
+}
+
+void startDwell() {
+    channelStartedMs = millis();
+    linesPrinted = 0;
+}
+
+void endDwellIfDue() {
+    if (millis() - channelStartedMs < kDwellMs) return;
+    if (streamTo != nullptr) sendStats();
+    if (hopping) {
+        if (channel == kLastChannel) {
+            if (streamTo == nullptr) printSweep();
+            channel = kFirstChannel;
+        } else {
+            channel++;
+        }
+        capture::setChannel(channel);
+    }
+    startDwell();
+}
+
+void runCommand(const char* command, Print* from) {
+    unsigned wanted = 0;
+    if (strcmp(command, "stream") == 0) {
+        streamTo = from;
+        const size_t n = wire::encodeHello(sequence++, esp_timer_get_time(), packet, sizeof(packet));
+        streamTo->write(packet, n);
+    } else if (strcmp(command, "text") == 0) {
+        streamTo = nullptr;
+        memset(counts, 0, sizeof(counts));
+    } else if (strcmp(command, "hop") == 0) {
+        hopping = true;
+    } else if (sscanf(command, "channel %u", &wanted) == 1 && wanted >= kFirstChannel &&
+               wanted <= kLastChannel) {
+        hopping = false;
+        channel = wanted;
+        capture::setChannel(channel);
+        startDwell();
+    } else if (streamTo == nullptr) {
+        console::printf("Commands: stream, text, channel <1-13>, hop\n");
+    }
+}
+
+}  // namespace
+
+void setup() {
+    console::begin();
+    delay(1500);  // time for the serial monitor to reconnect after a reset
+    console::printf("\nWiScope: passive Wi-Fi listener\nPSRAM: %u KB\n",
+                    (unsigned)(ESP.getPsramSize() / 1024));
+    running = capture::begin() && capture::setChannel(channel);
+    channelStartedMs = millis();
+    console::printf(running ? "Listening on channels 1-13\n\n" : "Could not start; see above\n");
+}
+
+void loop() {
+    if (!running) {
+        delay(1000);
+        return;
+    }
+    char command[console::kMaxCommandLen + 1];
+    if (Print* from = console::pollCommand(command)) runCommand(command, from);
+    if (const capture::FrameRecord* record = capture::next(20)) {
+        handle(*record);
+        capture::release(record);
+    }
+    endDwellIfDue();
+}

@@ -96,15 +96,52 @@ Layered so each future addition enters at its own layer without breaking the res
 
 ---
 
+## Build and run
+
+The firmware uses [PlatformIO](https://platformio.org/) with the Arduino core for ESP32. The first build downloads several hundred MB of ESP32-S3 tools. The capture program needs Python 3 and `pip install pyserial`.
+
+```
+pio run -t upload                                # build and flash
+pio device monitor                               # text mode: networks, clients, frame counts
+python tools/wiscope.py                          # save raw frames to captures/<date>.pcap
+python tools/wiscope.py --channel 6 --wireshark  # stay on one channel and watch it live
+```
+
+Close the serial monitor before starting the capture program, because only one program can use the port.
+
+To capture a handshake, stay on the channel of your network with `--channel` and reconnect one of your devices. While hopping, the board is usually on another channel when it happens.
+
+On Windows, build from PowerShell or VS Code. The ESP32 tool installer does not run in Git Bash.
+
+Tests that need no board:
+
+```
+pio test -e native                  # C++ libraries (needs g++)
+python -m unittest discover tools   # packet reader and .pcap writer
+```
+
+| Path | What it does |
+|------|--------------|
+| `src/capture.*` | Promiscuous mode, timestamps, frame queue in PSRAM |
+| `src/main.cpp` | Channel hopping, text and stream modes, commands |
+| `src/console.*` | Text and commands on both USB connectors |
+| `lib/ieee80211/` | 802.11 frame parser, no ESP32 dependency |
+| `lib/discovery/` | Tables of networks and clients, handshake tracking |
+| `lib/wire/` | USB packet format, no ESP32 dependency |
+| `tools/wiscope.py` | Capture program: raw frames to `.pcap` and live Wireshark |
+
+---
+
 ## Status
 
 🚧 **In development. Nothing has been tested on the board yet.**
 
 | Part of v1 | State |
 |------------|-------|
-| Promiscuous mode, channel hopping, frame parser | Code written, on a development branch |
-| Raw frame streaming and the `.pcap` program | In progress |
-| Live Wireshark capture | In progress |
-| AP and client discovery, channel statistics | Planned |
-| 4-way handshake detection | Planned |
+| Promiscuous mode, channel hopping, frame parser | Code written, builds |
+| Raw frame streaming and the `.pcap` program | Code written, checked in Wireshark with simulated frames |
+| Live Wireshark capture | Code written, checked with simulated frames |
+| AP and client discovery, frame counts per channel | Code written, unit tested |
+| Airtime per channel | Planned |
+| 4-way handshake detection | Code written, unit tested |
 | Web dashboard and JSON API | Planned |
