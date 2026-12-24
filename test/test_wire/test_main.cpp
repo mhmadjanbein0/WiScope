@@ -16,7 +16,8 @@ static void test_known_packet() {
 #include "golden_packet.inc"
     };
     uint8_t out[64];
-    const size_t n = wire::encodeFrame(7, 1000000, -42, 6, frame, sizeof(frame), out, sizeof(out));
+    const size_t n = wire::encodeFrame(7, {1000000, -42, 6, 48, wire::kShortPreamble}, frame,
+                                       sizeof(frame), out, sizeof(out));
     TEST_ASSERT_EQUAL_UINT32(sizeof(expected), n);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, out, n);
 }
@@ -27,8 +28,8 @@ static void test_every_length_fits_and_has_no_inner_zero() {
     std::vector<uint8_t> frame(wire::kMaxFrameLen, 0x55), out(wire::kMaxPacketLen + 1);
     for (size_t len = 0; len <= wire::kMaxFrameLen; ++len) {
         out[wire::kMaxPacketLen] = 0xa5;
-        const size_t n = wire::encodeFrame(0x11111111, 0x1111111111111111ull, -1, 1, frame.data(),
-                                           len, out.data(), wire::kMaxPacketLen);
+        const size_t n = wire::encodeFrame(0x11111111, {0x1111111111111111ull, -1, 1, 1, 1},
+                                           frame.data(), len, out.data(), wire::kMaxPacketLen);
         TEST_ASSERT_TRUE(n > 0 && n <= wire::kMaxPacketLen);
         TEST_ASSERT_EQUAL_HEX8(0xa5, out[wire::kMaxPacketLen]);
         TEST_ASSERT_EQUAL_HEX8(0, out[0]);
@@ -38,7 +39,7 @@ static void test_every_length_fits_and_has_no_inner_zero() {
 
 static void test_refuses_what_does_not_fit() {
     uint8_t frame[100] = {0}, out[32];
-    TEST_ASSERT_EQUAL_UINT32(0, wire::encodeFrame(0, 0, 0, 1, frame, 100, out, sizeof(out)));
+    TEST_ASSERT_EQUAL_UINT32(0, wire::encodeFrame(0, {0, 0, 1, 0, 0}, frame, 100, out, sizeof(out)));
     TEST_ASSERT_EQUAL_UINT32(0, wire::encodeHello(0, 0, out, 5));
 }
 

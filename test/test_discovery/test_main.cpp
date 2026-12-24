@@ -50,6 +50,29 @@ static void test_networks() {
     TEST_ASSERT_EQUAL_UINT8(11, t.accessPoint(1).channel);
 }
 
+static void test_width_follows_the_strongest_40_mhz_network() {
+    using ieee80211::Secondary;
+    Table t;
+    Frame above = beacon(ap1, "A", 8), below = beacon(ap2, "B", 8);
+    TEST_ASSERT_TRUE(t.secondaryFor(8) == Secondary::None);
+    above.secondary = Secondary::Above;
+    below.secondary = Secondary::Below;
+    t.observe(above, -80, 8, 100);
+    TEST_ASSERT_TRUE(t.secondaryFor(8) == Secondary::Above);
+    TEST_ASSERT_TRUE(t.secondaryFor(7) == Secondary::None);
+    t.observe(below, -40, 8, 200);
+    TEST_ASSERT_TRUE(t.secondaryFor(8) == Secondary::Below);
+
+    Table edge;  // a beacon that claims a half outside channels 1-13
+    Frame high = beacon(ap1, "A", 10), low = beacon(ap2, "B", 4);
+    high.secondary = Secondary::Above;
+    low.secondary = Secondary::Below;
+    edge.observe(high, -40, 10, 100);
+    edge.observe(low, -40, 4, 100);
+    TEST_ASSERT_TRUE(edge.secondaryFor(10) == Secondary::None);
+    TEST_ASSERT_TRUE(edge.secondaryFor(4) == Secondary::None);
+}
+
 static void test_client_follows_its_network() {
     Table t;
     t.observe(data(ap1, phone), -40, 6, 100);
@@ -120,6 +143,7 @@ static void test_incomplete_or_mixed_handshakes_do_not_count() {
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_networks);
+    RUN_TEST(test_width_follows_the_strongest_40_mhz_network);
     RUN_TEST(test_client_follows_its_network);
     RUN_TEST(test_full_table_replaces_the_longest_silent);
     RUN_TEST(test_handshake);

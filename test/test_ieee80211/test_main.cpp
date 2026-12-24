@@ -87,10 +87,23 @@ static void test_element_longer_than_frame_is_ignored() {
 
 static void test_ds_channel_wins_over_ht_operation() {
     Frame f;
-    TEST_ASSERT_TRUE(parse(beacon({61, 1, 9}), f));
+    TEST_ASSERT_TRUE(parse(beacon({61, 2, 9, 0}), f));
     TEST_ASSERT_EQUAL_UINT8(9, f.apChannel);
-    TEST_ASSERT_TRUE(parse(beacon({61, 1, 9, 3, 1, 6}), f));
+    TEST_ASSERT_TRUE(parse(beacon({61, 2, 9, 0, 3, 1, 6}), f));
     TEST_ASSERT_EQUAL_UINT8(6, f.apChannel);
+}
+
+static void test_40_mhz_side() {
+    using ieee80211::Secondary;
+    Frame f;
+    TEST_ASSERT_TRUE(parse(beacon({3, 1, 8, 61, 2, 8, 0x05}), f));
+    TEST_ASSERT_TRUE(f.secondary == Secondary::Above);
+    TEST_ASSERT_TRUE(parse(beacon({3, 1, 8, 61, 2, 8, 0x07}), f));
+    TEST_ASSERT_TRUE(f.secondary == Secondary::Below);
+    TEST_ASSERT_TRUE(parse(beacon({3, 1, 8, 61, 2, 8, 0x01}), f));  // 40 MHz not allowed
+    TEST_ASSERT_TRUE(f.secondary == Secondary::None);
+    TEST_ASSERT_TRUE(parse(beacon({3, 1, 8}), f));
+    TEST_ASSERT_TRUE(f.secondary == Secondary::None);
 }
 
 static void test_bssid_follows_direction() {
@@ -228,6 +241,7 @@ int main() {
     RUN_TEST(test_longest_ssid_fits_and_longer_is_ignored);
     RUN_TEST(test_element_longer_than_frame_is_ignored);
     RUN_TEST(test_ds_channel_wins_over_ht_operation);
+    RUN_TEST(test_40_mhz_side);
     RUN_TEST(test_bssid_follows_direction);
     RUN_TEST(test_ack_has_no_transmitter);
     RUN_TEST(test_security);

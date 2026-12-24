@@ -4,13 +4,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "ieee80211.h"
+#include "wire.h"
+
 namespace capture {
 
 struct FrameRecord {
-    int64_t timestampUs;  // time since boot
-    uint16_t length;      // bytes in data[], without the FCS
-    int8_t rssi;          // dBm
-    uint8_t channel;      // channel the radio was on
+    wire::RadioInfo radio;  // its time counts from boot
+    uint16_t length;        // bytes in data[], without the FCS
     uint8_t data[];
 };
 
@@ -22,7 +23,8 @@ struct Stats {
 // Starts the radio, receive only. Returns false (and logs why) on failure.
 bool begin();
 
-bool setChannel(uint8_t channel);
+// With a secondary channel the radio hears 40 MHz frames as well as 20 MHz ones.
+bool setChannel(uint8_t channel, ieee80211::Secondary secondary);
 
 // Waits up to timeoutMs for the next frame. Null if none came.
 // Give every non-null record back with release().

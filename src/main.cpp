@@ -45,7 +45,7 @@ void printFrame(const capture::FrameRecord& record, const ieee80211::Frame& fram
     char from[18], to[18];
     ieee80211::formatMac(frame.transmitter, from);
     ieee80211::formatMac(frame.receiver, to);
-    console::printf("ch%-2u %4d dBm %4u B  %-13s %-17s -> %-17s", record.channel, record.rssi,
+    console::printf("ch%-2u %4d dBm %4u B  %-13s %-17s -> %-17s", record.radio.channel, record.radio.rssi,
                     record.length, ieee80211::subtypeName(frame.type, frame.subtype), from, to);
     if (frame.hasSsid) {
         if (frame.hiddenSsid) {
@@ -59,8 +59,8 @@ void printFrame(const capture::FrameRecord& record, const ieee80211::Frame& fram
 }
 
 void sendFrame(const capture::FrameRecord& record) {
-    const size_t n = wire::encodeFrame(sequence++, record.timestampUs, record.rssi, record.channel,
-                                       record.data, record.length, packet, sizeof(packet));
+    const size_t n = wire::encodeFrame(sequence++, record.radio, record.data, record.length, packet,
+                                       sizeof(packet));
     streamTo->write(packet, n);
 }
 
@@ -87,8 +87,9 @@ void reportHandshake(const ieee80211::Frame& frame) {
 void handle(const capture::FrameRecord& record) {
     if (streamTo != nullptr) sendFrame(record);  // even if we cannot parse it: Wireshark may
 
-    if (record.channel < kFirstChannel || record.channel > kLastChannel) return;
-    ChannelCount& count = counts[record.channel];
+    const uint8_t heardOn = record.radio.channel;
+    if (heardOn < kFirstChannel || heardOn > kLastChannel) return;
+    ChannelCount& count = counts[heardOn];
     ieee80211::Frame frame;
     if (!ieee80211::parse(record.data, record.length, frame)) {
         count.malformed++;
@@ -100,8 +101,8 @@ void handle(const capture::FrameRecord& record) {
         case ieee80211::FrameType::Data: count.data++; break;
         default: break;
     }
-    const uint32_t nowMs = record.timestampUs / 1000;
-    if (table.observe(frame, record.rssi, record.channel, nowMs)) reportHandshake(frame);
+    const uint32_t nowMs = record.radio.timeUs / 1000;
+    if (table.observe(frame, record.radio.rssi, heardOn, nowMs)) reportHandshake(frame);
 
     // Control frames are most of the traffic and say little, so they are only counted.
     if (streamTo == nullptr && frame.type != ieee80211::FrameType::Control &&
@@ -146,6 +147,19 @@ void printSweep() {
                     (unsigned)stats.dropped);
 }
 
+// Puts the radio on `channel`, as wide as the networks there need. While we stay on one
+// channel this runs again after each dwell, because the first beacon tells us the width.
+bool tune() {
+    static uint8_t tunedChannel = 0;
+    static ieee80211::Secondary tunedSecondary = ieee80211::Secondary::None;
+    const ieee80211::Secondary secondary = table.secondaryFor(channel);
+    if (channel == tunedChannel && secondary == tunedSecondary) return true;
+    if (!capture::setChannel(channel, secondary)) return false;
+    tunedChannel = channel;
+    tunedSecondary = secondary;
+    return true;
+}
+
 void startDwell() {
     channelStartedMs = millis();
     linesPrinted = 0;
@@ -161,8 +175,8 @@ void endDwellIfDue() {
         } else {
             channel++;
         }
-        capture::setChannel(channel);
     }
+    tune();
     startDwell();
 }
 
@@ -181,7 +195,7 @@ void runCommand(const char* command, Print* from) {
                wanted <= kLastChannel) {
         hopping = false;
         channel = wanted;
-        capture::setChannel(channel);
+        tune();
         startDwell();
     } else if (streamTo == nullptr) {
         console::printf("Commands: stream, text, channel <1-13>, hop\n");
@@ -195,7 +209,7 @@ void setup() {
     delay(1500);  // time for the serial monitor to reconnect after a reset
     console::printf("\nWiScope: passive Wi-Fi listener\nPSRAM: %u KB\n",
                     (unsigned)(ESP.getPsramSize() / 1024));
-    running = capture::begin() && capture::setChannel(channel);
+    running = capture::begin() && tune();
     channelStartedMs = millis();
     console::printf(running ? "Listening on channels 1-13\n\n" : "Could not start; see above\n");
 }

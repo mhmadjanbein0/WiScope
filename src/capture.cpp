@@ -21,6 +21,41 @@ RingbufHandle_t queue = nullptr;
 std::atomic<uint32_t> received{0};
 std::atomic<uint32_t> dropped{0};
 
+// The rate codes of frames older than 802.11n, in units of 500 kbit/s.
+constexpr uint8_t kLegacyRates[16] = {2, 4, 11, 22, 0, 4, 11, 22, 96, 48, 24, 12, 108, 72, 36, 18};
+constexpr uint8_t kFirstShortPreambleCode = 5, kLastShortPreambleCode = 7;
+
+void describeRate(const wifi_pkt_rx_ctrl_t& rx, wire::RadioInfo& out) {
+    out.flags = 0;
+    if (rx.sig_mode == 0) {
+        out.rate = rx.rate < 16 ? kLegacyRates[rx.rate] : 0;
+        if (rx.rate >= kFirstShortPreambleCode && rx.rate <= kLastShortPreambleCode) {
+            out.flags = wire::kShortPreamble;
+        }
+        return;
+    }
+    out.rate = rx.mcs;
+    out.flags = wire::kHt | (rx.cwb ? wire::k40Mhz : 0) | (rx.sgi ? wire::kShortGuard : 0);
+}
+
+// When the frame began, in time since boot. The radio notes this in its own clock. We are
+// called a little later, by an amount that varies up to milliseconds. The shortest delay so
+// far tells how the two clocks relate.
+int64_t beginOf(uint32_t radioClockUs) {
+    constexpr int32_t kImplausibleUs = 50000;  // the radio's clock was restarted
+    static bool known = false;
+    static uint32_t shortest = 0;
+    const int64_t now = esp_timer_get_time();
+    const uint32_t delay = static_cast<uint32_t>(now) - radioClockUs;
+    const int32_t extra = static_cast<int32_t>(delay - shortest);
+    if (!known || extra < 0 || extra > kImplausibleUs) {
+        known = true;
+        shortest = delay;
+        return now;
+    }
+    return now - extra;
+}
+
 // Runs inside the Wi-Fi driver's own task. While we are in here the radio cannot
 // deliver the next frame, so: copy, queue, leave. No parsing, no printing, no waiting.
 void onFrame(void* buffer, wifi_promiscuous_pkt_type_t type) {
@@ -37,10 +72,11 @@ void onFrame(void* buffer, wifi_promiscuous_pkt_type_t type) {
         return;
     }
     auto* record = static_cast<FrameRecord*>(slot);
-    record->timestampUs = esp_timer_get_time();
+    record->radio.timeUs = beginOf(rx.timestamp);
+    record->radio.rssi = rx.rssi;
+    record->radio.channel = rx.channel;
+    describeRate(rx, record->radio);
     record->length = length;
-    record->rssi = rx.rssi;
-    record->channel = rx.channel;
     memcpy(record->data, packet->payload, length);
     xRingbufferSendComplete(queue, slot);
 }
@@ -90,8 +126,11 @@ bool begin() {
            ok(esp_wifi_set_promiscuous(true), "promiscuous mode");
 }
 
-bool setChannel(uint8_t channel) {
-    return ok(esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE), "set channel");
+bool setChannel(uint8_t channel, ieee80211::Secondary secondary) {
+    wifi_second_chan_t second = WIFI_SECOND_CHAN_NONE;
+    if (secondary == ieee80211::Secondary::Above) second = WIFI_SECOND_CHAN_ABOVE;
+    if (secondary == ieee80211::Secondary::Below) second = WIFI_SECOND_CHAN_BELOW;
+    return ok(esp_wifi_set_channel(channel, second), "set channel");
 }
 
 const FrameRecord* next(uint32_t timeoutMs) {

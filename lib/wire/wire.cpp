@@ -75,13 +75,15 @@ size_t encodeHello(uint32_t sequence, uint64_t timeUs, uint8_t* out, size_t capa
     return w.finish();
 }
 
-size_t encodeFrame(uint32_t sequence, uint64_t timeUs, int8_t rssi, uint8_t channel,
-                   const uint8_t* frame, size_t length, uint8_t* out, size_t capacity) {
+size_t encodeFrame(uint32_t sequence, const RadioInfo& radio, const uint8_t* frame, size_t length,
+                   uint8_t* out, size_t capacity) {
     if (length > kMaxFrameLen || capacity < packetLimit(kFrameHeaderLen + length)) return 0;
     Writer w(Type::Frame, sequence, out);
-    w.u64(timeUs);
-    w.u8(static_cast<uint8_t>(rssi));
-    w.u8(channel);
+    w.u64(radio.timeUs);
+    w.u8(static_cast<uint8_t>(radio.rssi));
+    w.u8(radio.channel);
+    w.u8(radio.rate);
+    w.u8(radio.flags);
     for (size_t i = 0; i < length; ++i) w.u8(frame[i]);
     return w.finish();
 }

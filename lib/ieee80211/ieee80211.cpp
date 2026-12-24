@@ -99,8 +99,13 @@ void parseElements(const uint8_t* data, size_t len, Frame& out) {
             copySsid(body, size, out);
         } else if (id == kElementDsParameter && size == 1) {
             out.apChannel = body[0];
-        } else if (id == kElementHtOperation && size >= 1 && out.apChannel == 0) {
-            out.apChannel = body[0];
+        } else if (id == kElementHtOperation && size >= 2) {
+            if (out.apChannel == 0) out.apChannel = body[0];
+            // Bit 2: clients may use 40 MHz. Bits 0-1: 1 = second channel above, 3 = below.
+            const uint8_t side = (body[1] & 0x04) ? body[1] & 0x03 : 0;
+            out.secondary = side == 1   ? Secondary::Above
+                            : side == 3 ? Secondary::Below
+                                        : Secondary::None;
         } else if (id == kElementRsn) {
             out.security = rsnSecurity(body, size);
         } else if (id == kElementVendor && size >= 4 && memcmp(body, "\x00\x50\xf2\x01", 4) == 0) {
