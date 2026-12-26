@@ -8,8 +8,8 @@ import threading
 from collections import deque
 
 from airmodel import HISTORY_SECONDS, time_spans
+from wiscope import SPECTRUM_MHZ
 
-FIRST_MHZ = 2400
 SILENT_SECONDS = 3  # the board reports about once per second
 
 
@@ -63,7 +63,7 @@ class SpectrumModel:
             return {
                 # Does the module answer? None: no news, so it is off or the board is away.
                 "answers": self._answers if now - self._reported <= SILENT_SECONDS else None,
-                "first_mhz": FIRST_MHZ,
+                "first_mhz": SPECTRUM_MHZ[0],
                 "busy": _percent([entry for entry in self._history
                                   if end - seconds <= entry.second <= end], 1),
                 "step": step,  # seconds between two rows of "timeline"

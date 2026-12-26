@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Receive raw 802.11 frames or Bluetooth LE advertisements from a WiScope board and save them
-as .pcap.
+as .pcap. With an nRF24L01+ module on the board, also save how busy the whole band is.
 
     python tools/wiscope.py                          capture all channels to captures/
     python tools/wiscope.py --channel 6 --wireshark  one channel, and watch it live
     python tools/wiscope.py --listen ble             Bluetooth LE instead of Wi-Fi
+    python tools/wiscope.py --spectrum               also how busy each MHz of the band is
     python tools/wiscope.py --port COM5 -o lab.pcap
 
 A .pcap file holds one kind of data, so Bluetooth goes to a file of its own: lab-ble.pcap.
+The spectrum is not made of packets, so it goes to a table: lab-spectrum.csv.
 Needs pyserial (pip install pyserial). Ctrl+C stops the capture.
 """
 import argparse
@@ -36,6 +38,7 @@ ADVERT_HEADER = struct.Struct("<QbBB6s")
 # How busy the band is: device time us, times it looked. Then, for each MHz, how often there
 # was a signal.
 SPECTRUM_HEADER = struct.Struct("<QH")
+SPECTRUM_MHZ = range(2400, 2484)
 
 MAX_PACKET = 8192  # longer than any real packet; bounds memory if the input is noise
 
@@ -137,6 +140,24 @@ def ble_pcap_record(epoch_us, rssi, kind, address_type, address, data):
                    data + struct.pack("b", rssi))
 
 
+def spectrum_report(payload):
+    """(device time in us, times it looked, how often there was a signal for each MHz)"""
+    device_us, sweeps = SPECTRUM_HEADER.unpack_from(payload)
+    return device_us, sweeps, [n for n, in struct.iter_unpack("<H", payload[SPECTRUM_HEADER.size:])]
+
+
+def spectrum_header():
+    """The first line of the .csv file."""
+    return f"time (UTC),sweeps,{','.join(map(str, SPECTRUM_MHZ))}\n".encode()
+
+
+def spectrum_row(epoch_us, sweeps, busy):
+    """One line: when, how often the module looked, and how often there was a signal."""
+    when = datetime.datetime.fromtimestamp(epoch_us / 1e6, datetime.timezone.utc)
+    clock = f"{when:%Y-%m-%d %H:%M:%S}.{when.microsecond // 1000:03}"
+    return f"{clock},{sweeps},{','.join(map(str, busy))}\n".encode()
+
+
 class Viewer:
     """Passes the capture on to Wireshark from a thread of its own. Wireshark needs several
     seconds to start, and the board does not wait."""
@@ -202,8 +223,13 @@ def ble_path(path):
     return f"{root}-ble{extension}"
 
 
+def spectrum_path(path):
+    """lab.pcap, or lab-ble.pcap: lab-spectrum.csv"""
+    return os.path.splitext(path)[0].removesuffix("-ble") + "-spectrum.csv"
+
+
 def outputs(path=None, wireshark=None):
-    """The outputs for Wi-Fi and for Bluetooth. `wireshark` is the program, or None."""
+    """The outputs for Wi-Fi, Bluetooth and the spectrum. `wireshark` is the program, or None."""
     if path:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         if os.path.isdir(path):
@@ -211,19 +237,23 @@ def outputs(path=None, wireshark=None):
     open_pipe = (lambda: open_wireshark(wireshark)) if wireshark else None
     return (Output(pcap_header(), (lambda: open(path, "wb")) if path else None, open_pipe),
             Output(ble_pcap_header(), (lambda: open(ble_path(path), "wb")) if path else None,
-                   open_pipe))
+                   open_pipe),
+            Output(spectrum_header(), (lambda: open(spectrum_path(path), "wb")) if path else None))
 
 
 class Capture:
-    """Applies messages from the board, and passes frames and advertisements on."""
+    """Applies messages from the board, and passes on what is in them."""
 
-    def __init__(self, wifi=None, ble=None, now_us=lambda: time.time_ns() // 1000):
+    def __init__(self, wifi=None, ble=None, spectrum=None, now_us=lambda: time.time_ns() // 1000):
         self.wifi = wifi or Output(pcap_header())
         self.ble = ble or Output(ble_pcap_header())
+        self.spectrum = spectrum or Output(spectrum_header())
         self.frames = 0
         self.lost = 0           # packets missing on the USB link
         self.adverts = 0        # Bluetooth LE advertisements
-        self.board_dropped = 0  # of both, lost on the board because a queue was full
+        self.measurements = 0   # of the spectrum
+        self.module_answers = None  # the one that measures it. None: not asked yet
+        self.board_dropped = 0  # frames and advertisements, lost on the board because a queue was full
         self.handshakes = 0
         self.channel = None
         self.connected = False
@@ -266,6 +296,12 @@ class Capture:
             self.ble.write(ble_pcap_record(device_us + self._clock_offset, *sender,
                                            payload[ADVERT_HEADER.size:]))
             self.adverts += 1
+        elif kind == SPECTRUM:
+            device_us, sweeps, busy = spectrum_report(payload)
+            self.module_answers = sweeps > 0
+            if sweeps:
+                self.spectrum.write(spectrum_row(device_us + self._clock_offset, sweeps, busy))
+                self.measurements += 1
         elif kind == HANDSHAKE:
             self.handshakes += 1
             network, client = payload[:6].hex(":"), payload[6:12].hex(":")
@@ -275,10 +311,13 @@ class Capture:
         """Closes the files, and says what is in them."""
         self.wifi.close()
         self.ble.close()
+        self.spectrum.close()
         saved = [f"{count:,} {what} to {name}" for count, what, name, output in (
             (self.frames, "frames", path, self.wifi),
-            (self.adverts, "advertisements", path and ble_path(path), self.ble)) if output.file]
-        return f"Saved {' and '.join(saved) or 'nothing'}."
+            (self.adverts, "advertisements", path and ble_path(path), self.ble),
+            (self.measurements, "measurements", path and spectrum_path(path), self.spectrum))
+            if output.file]
+        return f"Saved {', '.join(saved) or 'nothing'}."
 
 
 def find_port():
@@ -317,9 +356,13 @@ def radio_command(channel, listen):
         "" if listen == "wifi" else f"{listen}\n")
 
 
-def run(port, capture, decoder, channel, listen):
+def spectrum_command(on):
+    return f"spectrum {'on' if on else 'off'}\n"
+
+
+def run(port, capture, decoder, channel, listen, spectrum):
     """Read from the board until Ctrl+C."""
-    start = radio_command(channel, listen) + "stream\n"
+    start = radio_command(channel, listen) + spectrum_command(spectrum) + "stream\n"
     started = last_heard = last_status = time.monotonic()
     last_asked = 0.0
     while True:
@@ -338,6 +381,8 @@ def run(port, capture, decoder, channel, listen):
             last_status = now
             heard = [f"{capture.frames} frames | ch {capture.channel or '-'}"] * (listen != "ble")
             heard += [f"{capture.adverts} advertisements"] * (listen != "wifi")
+            heard += ["the nRF24L01+ does not answer" if capture.module_answers is False
+                      else f"{capture.measurements} measurements"] * spectrum
             print(f"\r{' | '.join(heard)} | lost: "
                   f"{capture.board_dropped} on the board, {capture.lost} on USB   ",
                   end="", flush=True)
@@ -349,12 +394,15 @@ def main():
                                                  "Use it on your own networks and devices.")
     parser.add_argument("--port", help="serial port, such as COM5 (default: find the board)")
     parser.add_argument("-o", "--output", help="file to write (default: captures/<date>.pcap). "
-                        "Bluetooth goes to the same name with -ble at the end")
+                        "Bluetooth goes to the same name with -ble at the end, and the spectrum to "
+                        "-spectrum.csv")
     parser.add_argument("--channel", type=int, choices=range(1, 14), metavar="1-13",
                         help="stay on one channel (default: go through all of them)")
     parser.add_argument("--listen", choices=LISTEN, default="wifi",
                         help="what to listen to (default: wifi). With both, each has the radio "
                              "for half of the time")
+    parser.add_argument("--spectrum", action="store_true", help="also save how busy the band is, "
+                        "with an nRF24L01+ module on the board")
     parser.add_argument("--wireshark", action="store_true", help="also show it live, with a "
                         "window each for Wi-Fi and Bluetooth")
     args = parser.parse_args()
@@ -380,9 +428,9 @@ def main():
         print(f"Capturing from {port.port} to {ble_path(path) if args.listen == 'ble' else path}. "
               "Ctrl+C stops.")
         try:
-            run(port, capture, decoder, args.channel, args.listen)
+            run(port, capture, decoder, args.channel, args.listen, args.spectrum)
         except KeyboardInterrupt:
-            port.write(b"text\n")
+            port.write(b"spectrum off\ntext\n")
         except serial.SerialException as error:
             print(f"\nLost the board: {error}", file=sys.stderr)
         finally:

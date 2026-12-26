@@ -306,7 +306,7 @@ function drawBand() {
   if (!state.tuning.spectrum) return;
   const waiting = answers === null && !busy;
   $("band-hint").hidden = answers !== false && !waiting;
-  setText($("band-hint"), waiting ? "Waiting for the first measurement."
+  setText($("band-hint"), waiting ? (state.status.state === "ended" ? "Nothing was measured in this time." : "Waiting for the first measurement.")
     : "The nRF24L01+ module does not answer. Is it connected? VCC to 3V3 (never 5 V), GND to GND, CE to 9, CSN to 10, MOSI to 11, SCK to 12, MISO to 13.");
   $("band-legend").hidden = !busy;
   $("band-table").closest("details").hidden = !busy;
@@ -329,8 +329,10 @@ function lostText() {
 }
 
 function showParts(listen) {
-  for (const part of document.querySelectorAll(".wifi")) part.hidden = listen === "ble";
-  for (const part of document.querySelectorAll(".ble")) part.hidden = listen === "wifi";
+  // The replay of a spectrum alone has neither.
+  $("listen").hidden = listen === null;
+  for (const part of document.querySelectorAll(".wifi")) part.hidden = !["wifi", "both"].includes(listen);
+  for (const part of document.querySelectorAll(".ble")) part.hidden = !["ble", "both"].includes(listen);
   $("both-hint").hidden = listen !== "both";
 }
 
@@ -351,14 +353,14 @@ function draw() {
   channel.disabled = !tuning.available;
   if (Date.now() > tuningUntil && document.activeElement !== channel) channel.value = tuning.locked ?? "";
   $("listen").disabled = !tuning.available;
-  if (Date.now() > tuningUntil) document.querySelector(`#listen [value=${tuning.listen}]`).checked = true;
+  if (Date.now() > tuningUntil && tuning.listen) document.querySelector(`#listen [value=${tuning.listen}]`).checked = true;
   $("measure").hidden = !tuning.available;
   if (Date.now() > tuningUntil) $("measure").firstChild.checked = tuning.spectrum;
   showParts(tuning.listen);
 
   const network = state.networks.find((n) => n.bssid === selected);
   if (!network) selected = null;
-  $("selection").hidden = !network || tuning.listen === "ble";
+  $("selection").hidden = !network || !["wifi", "both"].includes(tuning.listen);
   if (network) {
     setText($("selection").firstElementChild, nameOf(network));
     setText($("stay"), `Stay on channel ${network.channel}`);

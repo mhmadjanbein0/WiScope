@@ -125,6 +125,25 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual((capture.board_dropped, capture.channel), (2, None))
         self.assertEqual(data, b"")
 
+    def test_the_spectrum_goes_to_a_table(self):
+        def spectrum(sequence, sweeps, *busy):
+            return packet(wiscope.SPECTRUM, sequence, wiscope.SPECTRUM_HEADER.pack(1_250_000, sweeps) +
+                          struct.pack("<84H", *busy, *[0] * (84 - len(busy))))
+        out = io.BytesIO()
+        capture = wiscope.Capture(spectrum=wiscope.Output(wiscope.spectrum_header(), lambda: out),
+                                  now_us=lambda: 1_700_000_000_000_000)
+        self.assertIsNone(capture.module_answers)
+        for message in wiscope.Decoder().feed(hello(0) + spectrum(1, 0)):
+            capture.handle(*message)
+        # Nothing was measured, so there is nothing to save.
+        self.assertEqual((capture.module_answers, capture.measurements, out.getvalue()), (False, 0, b""))
+        for message in wiscope.Decoder().feed(spectrum(2, 54, 0, 54, 300)):
+            capture.handle(*message)
+        self.assertEqual((capture.module_answers, capture.measurements, capture.lost), (True, 1, 0))
+        first, second = out.getvalue().decode().splitlines()
+        self.assertEqual(first, "time (UTC),sweeps," + ",".join(str(mhz) for mhz in range(2400, 2484)))
+        self.assertEqual(second, "2023-11-14 22:13:21.250,54,0,54,300" + ",0" * 81)
+
     def test_a_spectrum_is_not_a_lost_packet(self):
         spectrum = packet(wiscope.SPECTRUM, 2, wiscope.SPECTRUM_HEADER.pack(0, 54) + b"\1\0" * 84)
         capture, _, _ = capture_of(hello(0) + frame(1) + spectrum + frame(3))
@@ -159,6 +178,10 @@ class CaptureTest(unittest.TestCase):
             self.assertEqual(os.path.getsize(ble), 24 + 16 + 31)
             with self.assertRaises(SystemExit):
                 wiscope.outputs(folder)
+
+    def test_names_of_the_files(self):
+        for path in ("a/lab.pcap", "a/lab-ble.pcap", "a/lab"):
+            self.assertEqual(wiscope.spectrum_path(path), "a/lab-spectrum.csv")
 
     def test_handshake_report(self):
         report = packet(wiscope.HANDSHAKE, 1, bytes(range(12)))
