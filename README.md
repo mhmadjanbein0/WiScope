@@ -13,9 +13,9 @@
   <a href="#status">Status</a>
 </p>
 
-An ESP32-S3 listens to the Wi-Fi frames in the air and sends them over USB to your computer. There a dashboard shows networks, devices, how much each one transfers and how crowded the channels are. One click switches it to Bluetooth Low Energy, to see watches, trackers and beacons. With a small extra radio module, it also shows how busy the whole band is, whoever is sending. It is passive: it never joins a network, transmits or disturbs anything.
+An ESP32-S3 listens to the Wi-Fi frames in the air and sends them over USB to your computer. There a dashboard shows networks, devices, how much each one transfers and how crowded the channels are. It also checks how well your network is protected, and lists what changes around you. One click switches it to Bluetooth Low Energy, to see watches, trackers and beacons. With a small extra radio module, it also shows how busy the whole band is, whoever is sending. It is passive: it never joins a network, transmits or disturbs anything.
 
-<img src="docs/images/dashboard-dark.png" alt="The WiScope dashboard: networks across the band, frames over time, activity and busy time per channel, data per device, and when each device is active.">
+<img src="docs/images/dashboard-dark.png" alt="The WiScope dashboard: networks across the band, the security check, a list of what happened, frames over time, activity and busy time per channel, data per device, and when each device is active.">
 
 *The dashboard with invented example data.*
 
@@ -91,6 +91,10 @@ The dashboard opens at `http://127.0.0.1:8088`, and only your computer can reach
 
 **To see a handshake**, stay on the channel of your network, then turn Wi-Fi off and on again on one of your devices. While the radio goes through all channels, it is usually somewhere else when it happens.
 
+**To check the security of your network**, click it on the map or in the table. "Security check" then shows what is good, what is not, and what to change in the router. "What happened" next to it lists what changed since you started. [Here is what each point means.](docs/handshake.md#what-else-to-check-in-your-router)
+
+<img src="docs/images/dashboard-security-dark.png" alt="The security check of a network: WPA2 is good, but WPS is on and disconnect messages are not protected. Next to it, the list of events warns about 86 disconnect messages in a short time." width="880">
+
 **To see Bluetooth devices**, click "Bluetooth" at the top. "Both" listens to Wi-Fi and Bluetooth in turns, so [each one hears about half](docs/bluetooth.md#one-radio-for-two-jobs).
 
 <img src="docs/images/dashboard-bluetooth-dark.png" alt="The Bluetooth part of the dashboard: the signal of each device over the last minute, and a table with name, company, type and address." width="880">
@@ -99,7 +103,7 @@ The dashboard opens at `http://127.0.0.1:8088`, and only your computer can reach
 
 <img src="docs/images/dashboard-spectrum-dark.png" alt="The spectrum on the dashboard: Wi-Fi networks as boxes, a column for each MHz that shows how busy it is, and how it changed over the last minute." width="880">
 
-*Both pictures show invented example data.*
+*All three pictures show invented example data.*
 
 <details>
 <summary><strong>If something does not work</strong></summary>
@@ -198,7 +202,9 @@ python -m unittest discover tools   # programs on the computer
 
 ## Status
 
-Version 3.0. This is what has been tested:
+The latest release is [v3.0.0](https://github.com/mhmadjanbein0/WiScope/releases/tag/v3.0.0). The security check and the list of events are newer: they are in the code here, and will be in the next release. The [changelog](CHANGELOG.md) lists every change.
+
+This is what has been tested:
 
 | Part | State |
 |------|-------|
