@@ -89,12 +89,15 @@ size_t encodeFrame(uint32_t sequence, const RadioInfo& radio, const uint8_t* fra
 }
 
 size_t encodeStats(uint32_t sequence, uint32_t received, uint32_t dropped, uint8_t channel,
-                   uint8_t* out, size_t capacity) {
-    if (capacity < packetLimit(9)) return 0;
+                   uint32_t advertsReceived, uint32_t advertsDropped, uint8_t* out,
+                   size_t capacity) {
+    if (capacity < packetLimit(17)) return 0;
     Writer w(Type::Stats, sequence, out);
     w.u32(received);
     w.u32(dropped);
     w.u8(channel);
+    w.u32(advertsReceived);
+    w.u32(advertsDropped);
     return w.finish();
 }
 
@@ -104,6 +107,20 @@ size_t encodeHandshake(uint32_t sequence, const uint8_t* bssid, const uint8_t* s
     Writer w(Type::Handshake, sequence, out);
     for (int i = 0; i < 6; ++i) w.u8(bssid[i]);
     for (int i = 0; i < 6; ++i) w.u8(station[i]);
+    return w.finish();
+}
+
+size_t encodeAdvert(uint32_t sequence, const Advert& advert, uint8_t* out, size_t capacity) {
+    if (advert.length > kMaxAdvertLen || capacity < packetLimit(kAdvertHeaderLen + advert.length)) {
+        return 0;
+    }
+    Writer w(Type::Advert, sequence, out);
+    w.u64(advert.timeUs);
+    w.u8(static_cast<uint8_t>(advert.rssi));
+    w.u8(advert.kind);
+    w.u8(advert.addressType);
+    for (int i = 0; i < 6; ++i) w.u8(advert.address[i]);
+    for (size_t i = 0; i < advert.length; ++i) w.u8(advert.data[i]);
     return w.finish();
 }
 

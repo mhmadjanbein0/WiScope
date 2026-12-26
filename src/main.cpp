@@ -1,16 +1,21 @@
-// WiScope firmware: listens to 802.11 frames on channels 1-13.
+// WiScope firmware: listens to 802.11 frames on channels 1-13, or to Bluetooth LE.
 //
 // Text mode (after a reset): prints a sample of the frames and, after each sweep, the
-// networks and clients heard so far and a count of frames per channel. Stream mode: sends every frame, raw, to tools/wiscope.py.
+// networks and clients heard so far and a count of frames per channel. Stream mode: sends
+// every frame, raw, to tools/wiscope.py.
 //
 // Commands, one per line:
 //   stream       send raw frames to the port the command came from
 //   text         back to text mode
-//   channel <n>  stay on channel n
-//   hop          go through all channels again
+//   channel <n>  Wi-Fi: stay on channel n
+//   hop          Wi-Fi: go through all channels again
+//   ble          Bluetooth LE advertisements instead of Wi-Fi
+//   wifi         back to Wi-Fi, on the channel as before
+//   both         Wi-Fi and Bluetooth LE. They take turns on the one radio, so both miss more.
 #include <Arduino.h>
 #include <esp_timer.h>
 
+#include "ble.h"
 #include "capture.h"
 #include "console.h"
 #include "discovery.h"
@@ -25,6 +30,7 @@ constexpr uint8_t kLastChannel = 13;
 constexpr uint32_t kDwellMs = 300;
 // A busy channel has hundreds of frames per second, more than the serial port can print.
 constexpr uint32_t kLinesPerChannel = 4;
+constexpr uint32_t kBleReportMs = 4000;
 
 struct ChannelCount {
     uint32_t management, control, data, malformed;
@@ -37,6 +43,8 @@ uint32_t channelStartedMs = 0;
 uint32_t linesPrinted = 0;
 bool running = false;
 bool hopping = true;
+bool wifiOn = true;
+bool bleOn = false;
 Print* streamTo = nullptr;  // null in text mode
 uint32_t sequence = 0;
 uint8_t packet[wire::kMaxPacketLen];
@@ -66,8 +74,10 @@ void sendFrame(const capture::FrameRecord& record) {
 
 void sendStats() {
     const capture::Stats stats = capture::stats();
-    const size_t n = wire::encodeStats(sequence++, stats.received, stats.dropped, channel, packet,
-                                       sizeof(packet));
+    const ble::Stats adverts = ble::stats();
+    const size_t n = wire::encodeStats(sequence++, stats.received, stats.dropped,
+                                       wifiOn ? channel : 0, adverts.received, adverts.dropped,
+                                       packet, sizeof(packet));
     streamTo->write(packet, n);
 }
 
@@ -110,6 +120,28 @@ void handle(const capture::FrameRecord& record) {
         linesPrinted++;
         printFrame(record, frame);
     }
+}
+
+void handle(const wire::Advert& advert) {
+    if (streamTo != nullptr) {
+        const size_t n = wire::encodeAdvert(sequence++, advert, packet, sizeof(packet));
+        streamTo->write(packet, n);
+    } else if (linesPrinted < kLinesPerChannel) {
+        linesPrinted++;
+        char address[18];
+        ieee80211::formatMac(advert.address, address);
+        console::printf("ble  %4d dBm %4u B  %s (%s)\n", advert.rssi, advert.length, address,
+                        advert.addressType == 0 ? "public" : "random");
+    }
+}
+
+void printBleIfDue() {
+    static uint32_t printedMs = 0;
+    if (millis() - printedMs < kBleReportMs) return;
+    printedMs = millis();
+    const ble::Stats stats = ble::stats();
+    console::printf("\nBluetooth since boot: %u advertisements heard, %u dropped\n\n",
+                    (unsigned)stats.received, (unsigned)stats.dropped);
 }
 
 void printTable() {
@@ -168,7 +200,8 @@ void startDwell() {
 void endDwellIfDue() {
     if (millis() - channelStartedMs < kDwellMs) return;
     if (streamTo != nullptr) sendStats();
-    if (hopping) {
+    if (bleOn && streamTo == nullptr) printBleIfDue();
+    if (wifiOn && hopping) {
         if (channel == kLastChannel) {
             if (streamTo == nullptr) printSweep();
             channel = kFirstChannel;
@@ -176,8 +209,25 @@ void endDwellIfDue() {
             channel++;
         }
     }
-    tune();
+    if (wifiOn) tune();
     startDwell();
+}
+
+// What to listen to. If Bluetooth does not start, everything stays as it was.
+void listenTo(bool wifi, bool bluetooth) {
+    const ble::Share share = !bluetooth ? ble::Share::Off
+                             : wifi     ? ble::Share::Half
+                                        : ble::Share::Full;
+    if (!ble::listen(share)) return;
+    bleOn = bluetooth;
+    if (wifi != wifiOn && capture::listen(wifi)) wifiOn = wifi;
+    if (wifiOn) tune();
+    startDwell();
+    if (streamTo == nullptr) {
+        console::printf("Listening to%s%s. Free internal RAM: %u KB\n", wifiOn ? " Wi-Fi" : "",
+                        bleOn ? " Bluetooth" : "",
+                        (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+    }
 }
 
 void runCommand(const char* command, Print* from) {
@@ -191,14 +241,20 @@ void runCommand(const char* command, Print* from) {
         memset(counts, 0, sizeof(counts));
     } else if (strcmp(command, "hop") == 0) {
         hopping = true;
+        listenTo(true, false);
     } else if (sscanf(command, "channel %u", &wanted) == 1 && wanted >= kFirstChannel &&
                wanted <= kLastChannel) {
         hopping = false;
         channel = wanted;
-        tune();
-        startDwell();
+        listenTo(true, false);
+    } else if (strcmp(command, "ble") == 0) {
+        listenTo(false, true);
+    } else if (strcmp(command, "wifi") == 0) {
+        listenTo(true, false);
+    } else if (strcmp(command, "both") == 0) {
+        listenTo(true, true);
     } else if (streamTo == nullptr) {
-        console::printf("Commands: stream, text, channel <1-13>, hop\n");
+        console::printf("Commands: stream, text, channel <1-13>, hop, ble, wifi, both\n");
     }
 }
 
@@ -221,9 +277,12 @@ void loop() {
     }
     char command[console::kMaxCommandLen + 1];
     if (Print* from = console::pollCommand(command)) runCommand(command, from);
-    if (const capture::FrameRecord* record = capture::next(20)) {
+    // Waits where there is something to wait for, and only looks at the other queue.
+    if (const capture::FrameRecord* record = capture::next(!wifiOn ? 0 : bleOn ? 1 : 20)) {
         handle(*record);
         capture::release(record);
     }
+    wire::Advert advert;
+    if (ble::next(advert, wifiOn ? 0 : 20)) handle(advert);
     endDwellIfDue();
 }

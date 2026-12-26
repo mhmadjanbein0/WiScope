@@ -11,8 +11,16 @@ import zlib
 
 import wiscope
 
-GOLDEN = os.path.join(os.path.dirname(__file__), "..", "test", "test_wire", "golden_packet.inc")
+GOLDEN = os.path.join(os.path.dirname(__file__), "..", "test", "test_wire")
 ACK = bytes([0xD4, 0, 0, 0, 1, 2, 3, 4, 5, 6])
+# Bluetooth LE: flags, and the name "WiScope".
+ADVERT = (wiscope.ADVERT_HEADER.pack(1_000_000, -70, 3, 1, bytes([0xC0, 1, 2, 3, 4, 5])) +
+          b"\x02\x01\x06\x08\x09WiScope")
+
+
+def golden(name):
+    with open(os.path.join(GOLDEN, name)) as file:
+        return bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", file.read()))
 
 
 def cobs_encode(data):
@@ -50,11 +58,13 @@ def capture_of(stream, now_us=5_000_000):
 
 class DecoderTest(unittest.TestCase):
     def test_packet_written_by_the_firmware(self):
-        with open(GOLDEN) as file:
-            golden = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", file.read()))
-        self.assertEqual(golden, frame(7, 1_000_000))
-        self.assertEqual(list(wiscope.Decoder().feed(golden)),
+        self.assertEqual(golden("golden_packet.inc"), frame(7, 1_000_000))
+        self.assertEqual(list(wiscope.Decoder().feed(golden("golden_packet.inc"))),
                          [(wiscope.FRAME, 7, wiscope.FRAME_HEADER.pack(1_000_000, -42, 6, 48, 8) + ACK)])
+
+    def test_advertisement_written_by_the_firmware(self):
+        self.assertEqual(list(wiscope.Decoder().feed(golden("golden_advert.inc"))),
+                         [(wiscope.ADVERT, 8, ADVERT)])
 
     def test_every_length_survives_in_small_pieces(self):
         for length in (0, 1, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 508, 4091):
@@ -95,9 +105,18 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual((capture.frames, capture.lost), (2, 0))
 
     def test_board_drops_count_from_the_start_of_the_capture(self):
-        stats = [packet(wiscope.STATS, i, struct.pack("<IIB", 100, d, 6)) for i, d in ((1, 40), (2, 43))]
+        stats = [packet(wiscope.STATS, i, wiscope.STATS_BODY.pack(100, d, 6, 0, 0))
+                 for i, d in ((1, 40), (2, 43))]
         capture, _, _ = capture_of(hello(0) + b"".join(stats))
         self.assertEqual((capture.board_dropped, capture.lost, capture.channel), (3, 0, 6))
+
+    def test_bluetooth_is_counted_and_kept_out_of_the_wifi_file(self):
+        stats = [packet(wiscope.STATS, i, wiscope.STATS_BODY.pack(100, 4, 0, 50, d))
+                 for i, d in ((2, 10), (3, 12))]
+        capture, _, data = capture_of(hello(0) + packet(wiscope.ADVERT, 1, ADVERT) + b"".join(stats))
+        self.assertEqual((capture.adverts, capture.frames, capture.lost), (1, 0, 0))
+        self.assertEqual((capture.board_dropped, capture.channel), (2, None))
+        self.assertEqual(len(data), 24)
 
     def test_handshake_report(self):
         report = packet(wiscope.HANDSHAKE, 1, bytes(range(12)))

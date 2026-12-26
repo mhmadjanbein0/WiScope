@@ -320,7 +320,7 @@ class FakePort:
     def write(self, data):
         self.written.append(data)
         if b"stream" in data:
-            stats = packet(wiscope.STATS, 2, struct.pack("<IIB", 1, 0, 6))
+            stats = packet(wiscope.STATS, 2, wiscope.STATS_BODY.pack(1, 0, 6, 0, 0))
             self.out += hello(0) + frame_packet(1, data=beacon(element(0, b"Lab"))) + stats
 
     def read(self, size):

@@ -19,13 +19,17 @@ import threading
 import time
 import zlib
 
-PROTOCOL_VERSION = 2
-HELLO, FRAME, STATS, HANDSHAKE = 1, 2, 3, 4
+PROTOCOL_VERSION = 3
+HELLO, FRAME, STATS, HANDSHAKE, ADVERT = 1, 2, 3, 4, 5
 BAUD = 921600
 
 # How a frame was sent: the flags in lib/wire/wire.h.
 HT, WIDE_40_MHZ, SHORT_GUARD, SHORT_PREAMBLE = 1, 2, 4, 8
 FRAME_HEADER = struct.Struct("<QbBBB")  # device time us, RSSI, channel, rate, flags
+# Frames received, dropped, channel (0 while Wi-Fi is off), advertisements received, dropped.
+STATS_BODY = struct.Struct("<IIBII")
+# A Bluetooth LE advertisement: device time us, RSSI, kind, address type, address.
+ADVERT_HEADER = struct.Struct("<QbBB6s")
 
 MAX_PACKET = 8192  # longer than any real packet; bounds memory if the input is noise
 
@@ -142,7 +146,8 @@ class Capture:
         self.viewer = None
         self.frames = 0
         self.lost = 0           # packets missing on the USB link
-        self.board_dropped = 0  # frames the board lost because its queue was full
+        self.adverts = 0        # Bluetooth LE advertisements
+        self.board_dropped = 0  # of both, lost on the board because a queue was full
         self.handshakes = 0
         self.channel = None
         self.connected = False
@@ -175,10 +180,14 @@ class Capture:
                                     payload[FRAME_HEADER.size:], rate, flags))
             self.frames += 1
         elif kind == STATS:
-            _, dropped, self.channel = struct.unpack_from("<IIB", payload)
+            _, frames_dropped, channel, _, adverts_dropped = STATS_BODY.unpack_from(payload)
+            self.channel = channel or None
+            dropped = frames_dropped + adverts_dropped
             if self._first_dropped is None:
                 self._first_dropped = dropped
             self.board_dropped = dropped - self._first_dropped
+        elif kind == ADVERT:
+            self.adverts += 1
         elif kind == HANDSHAKE:
             self.handshakes += 1
             network, client = payload[:6].hex(":"), payload[6:12].hex(":")

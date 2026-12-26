@@ -13,14 +13,17 @@
 
 namespace wire {
 
-constexpr uint8_t kProtocolVersion = 2;
+constexpr uint8_t kProtocolVersion = 3;
 
 enum class Type : uint8_t {
     Hello = 1,  // version (1), device time us (8)
     Frame = 2,  // device time us (8), RSSI (1, signed), channel (1), rate (1), flags (1),
                 // 802.11 frame without FCS
-    Stats = 3,  // frames received (4), frames dropped (4), current channel (1)
+    Stats = 3,  // frames received (4), frames dropped (4), current channel or 0 while Wi-Fi is
+                // off (1), advertisements received (4), advertisements dropped (4)
     Handshake = 4,  // a complete 4-way handshake was heard: BSSID (6), client (6)
+    Advert = 5,     // Bluetooth LE: device time us (8), RSSI (1, signed), kind (1),
+                    // address type (1), address (6), data (0 to 31)
 };
 
 // How a frame was sent. With its length, this gives the time it took on the air.
@@ -39,6 +42,20 @@ struct RadioInfo {
     uint8_t flags;    // RadioFlags
 };
 
+constexpr size_t kMaxAdvertLen = 31;
+
+struct Advert {
+    uint64_t timeUs;      // when we were told about it
+    int8_t rssi;          // dBm, 127 if unknown
+    uint8_t kind;         // 0 can be connected to, 1 directed, 2 can be asked for more,
+                          // 3 neither, 4 the answer to such a question
+    uint8_t addressType;  // 0 public, 1 random
+    uint8_t address[6];   // in the order in which it is written
+    uint8_t length;       // bytes in data[]
+    uint8_t data[kMaxAdvertLen];
+};
+
+constexpr size_t kAdvertHeaderLen = 17;
 constexpr size_t kFrameHeaderLen = 12;
 constexpr size_t kMaxFrameLen = 4095;  // the radio reports lengths in 12 bits
 constexpr size_t kMaxMessageLen = 1 + 4 + kFrameHeaderLen + kMaxFrameLen + 4;
@@ -50,8 +67,10 @@ size_t encodeHello(uint32_t sequence, uint64_t timeUs, uint8_t* out, size_t capa
 size_t encodeFrame(uint32_t sequence, const RadioInfo& radio, const uint8_t* frame, size_t length,
                    uint8_t* out, size_t capacity);
 size_t encodeStats(uint32_t sequence, uint32_t received, uint32_t dropped, uint8_t channel,
-                   uint8_t* out, size_t capacity);
+                   uint32_t advertsReceived, uint32_t advertsDropped, uint8_t* out,
+                   size_t capacity);
 size_t encodeHandshake(uint32_t sequence, const uint8_t* bssid, const uint8_t* station, uint8_t* out,
                        size_t capacity);
+size_t encodeAdvert(uint32_t sequence, const Advert& advert, uint8_t* out, size_t capacity);
 
 }  // namespace wire

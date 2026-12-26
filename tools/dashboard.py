@@ -109,8 +109,9 @@ class Board:
                     self.model.frame(time.time(), rssi, channel, payload[header.size:],
                                      device_us, rate, flags)
                 elif kind == wiscope.STATS:  # sent when the radio leaves a channel
-                    self.model.listened(time.time(), self.capture.channel,
-                                        min(last_heard - last_stats, 1))
+                    if self.capture.channel:
+                        self.model.listened(time.time(), self.capture.channel,
+                                            min(last_heard - last_stats, 1))
                     last_stats = last_heard
         port.write(b"text\n")
 
