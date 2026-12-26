@@ -38,6 +38,26 @@ The four messages still follow, so WiScope should show them on WPA3 networks too
 
 If your router offers "WPA2/WPA3", use it. Devices that know WPA3 get the better protection.
 
+## What else to check in your router
+
+The password is not the only door. Click your network in the dashboard, and "Security check" shows what the network announces about itself:
+
+| Setting | What it is | Better |
+|---------|------------|--------|
+| **WPS** | Lets a device join with a button or a PIN of 8 digits, without the password. On some routers the PIN can be guessed within hours | Off, if you do not need it |
+| **PMF** (802.11w) | Protects the messages that disconnect a device. Without it, anybody nearby can fake them | Optional or required. WPA3 always has it |
+| **The first WPA** | Outdated, but some routers still allow it next to WPA2 | Off |
+
+WiScope only reads the announcements. It never tries a PIN or a password. A router can also have weaknesses that it does not announce, so a clean list is no guarantee.
+
+### Messages that disconnect
+
+A connection ends with a small message, called **deauthentication** or **disassociation**. That is normal: your phone sends one when you turn Wi-Fi off. "What happened" lists them with the reason that the sender gave.
+
+Without PMF, nobody checks who sent such a message. An attacker can send many of them in the name of your router, and your devices lose the connection again and again. When WiScope hears 20 or more in one network within 10 seconds, it shows a warning on top of the page. A faulty access point can cause that too. The sender's address does not say who it was, because it can be faked.
+
+No warning does not prove that all is well. While the radio goes through all channels, it misses most of what happens on yours.
+
 ## Why a message may be missing
 
 The dashboard may show "3 of 4 messages heard". Usual reasons:

@@ -1,21 +1,10 @@
 """The report: a copy of the state without names and addresses, and a summary in sentences."""
 import copy
 
+import security
+
 FULL_FRAME_BYTES = 1500
 FEW_FRAMES = 50  # below this, a percentage says nothing
-
-SECURITY = {  # security: (is it good?, what it means)
-    "Open": (False, "has no password. Wi-Fi does not encrypt anything here, so everybody nearby "
-                    "can read what websites and apps do not encrypt themselves"),
-    "WEP": (False, "uses WEP, which can be broken within minutes. Change it to WPA2 or WPA3"),
-    "WPA": (False, "uses the first WPA, which is outdated. Change it to WPA2 or WPA3"),
-    "WPA2": (True, "uses WPA2. That is safe as long as the password is long and unusual"),
-    "WPA2/WPA3": (True, "offers WPA3, and WPA2 for older devices"),
-    "WPA3": (True, "uses WPA3, the newest protection"),
-    "Enterprise": (True, "gives every user a login of their own (WPA Enterprise)"),
-    "OWE": (True, "needs no password, but encrypts anyway (OWE)"),
-}
-
 
 def _letters(number):
     """1: A, 26: Z, 27: AA"""
@@ -36,7 +25,8 @@ def hide(state):
             letters.setdefault(network["ssid"], f"Network {_letters(network['number'])}")
     networks = {n["bssid"]: f"Access point {n['number']}" for n in state["networks"]}
     devices = {c["mac"]: f"Device {c['number']}" for c in state["clients"]}
-    for row in state["networks"] + state["clients"] + state["handshakes"]["attempts"]:
+    for row in (state["networks"] + state["clients"] + state["handshakes"]["attempts"] +
+                state["events"]):
         row["bssid"] = networks.get(row["bssid"], "Unknown network")
     for network in state["networks"]:
         network["ssid"] = letters.get(network["ssid"])
@@ -45,6 +35,12 @@ def hide(state):
         client["network"] = letters.get(client["network"])
     for attempt in state["handshakes"]["attempts"]:
         attempt["client"] = devices.get(attempt["client"], "Unknown device")
+    for event in state["events"]:
+        event["network"] = letters.get(event["network"])
+        event["client"] = event["client"] and devices.get(event["client"], "Unknown device")
+        if event["kind"] == "name":
+            event["old"] = letters.get(event["old"])
+            event["new"] = letters.get(event["new"])
     for device in state["bluetooth"]["devices"]:  # what a beacon says can name a place
         device["address"] = f"Bluetooth device {device['number']}"
         device["name"] = device["beacon"] = None
@@ -85,15 +81,24 @@ def summary(state, number=None):
 
     if network:
         name = network["ssid"] or "This hidden network"
-        good, meaning = SECURITY.get(network["security"], (None, "has a security type that "
-                                                                 "WiScope does not know"))
+        good, meaning = security.SECURITY.get(network["security"], security.UNKNOWN)
         say(f"{name} {meaning}.", good)
+        for finding in security.check(network)[1:]:
+            if finding["good"] is False:
+                say(f"{finding['title']}. {finding['text']}", False)
     else:
         say(f"{_count(len(state['networks']), 'network')} heard near the board.")
-        weak = [n for n in state["networks"] if SECURITY.get(n["security"], (True,))[0] is False]
+        weak = [n for n in state["networks"] if security.is_weak(n["security"])]
         if weak:
             names = ", ".join(sorted({n["ssid"] or "a hidden network" for n in weak}))
             say(f"No protection, or an outdated one: {names}.", False)
+
+    floods = [e for e in state["events"] if e["kind"] == "flood" and
+              (network is None or e["bssid"] == network["bssid"])]
+    if floods:
+        say(f"{_count(sum(e['count'] for e in floods), 'message')} that disconnect devices came in "
+            "a short time. Somebody may be attacking the network, or an access point is faulty.",
+            False)
 
     active = sorted((c for c in clients if c["sent"] + c["received"]),
                     key=lambda c: -c["sent"] - c["received"])

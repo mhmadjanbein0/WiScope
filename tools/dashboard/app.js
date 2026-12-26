@@ -8,6 +8,7 @@ let selectedBle = null; // number of a Bluetooth device
 let seconds = 60;
 let hide = false; // names and addresses
 let chosenAttempt = null; // null: always show the newest handshake
+const ALARM_SECONDS = 60; // how long a flood of disconnect messages stays on top of the page
 let tuningUntil = 0; // after a choice, ignore older answers about the radio
 
 // ---- Usage ----
@@ -114,6 +115,63 @@ function drawHandshake() {
   });
 }
 
+// ---- Security and events ----
+
+function drawChecks() {
+  const network = state.networks.find((n) => n.bssid === selected);
+  $("checks-hint").hidden = Boolean(network);
+  $("checks").hidden = !network;
+  const text = JSON.stringify(network?.checks);
+  if (!network || $("checks").dataset.shown === text) return;
+  $("checks").dataset.shown = text;
+  $("checks").replaceChildren(...network.checks.map(({ title, good, text }) => {
+    const row = el("li", { class: good === null ? "unknown" : good ? "good" : "bad" });
+    row.append(el("strong", {}, title), el("p", {}, text));
+    return row;
+  }));
+}
+
+function describe(event) {
+  const network = event.network ?? (state.hidden ? event.bssid : `Hidden network (${event.bssid.slice(-5)})`);
+  const device = state.clients.find((c) => c.mac === event.client);
+  const who = event.client === null ? "all devices" : device ? deviceName(device) : event.client;
+  const times = event.count > 1 ? ` (${number(event.count)} messages)` : "";
+  const why = event.reason ? `. Reason: ${event.reason}` : "";
+  const onOff = (value) => value ? "on" : "off";
+  switch (event.kind) {
+    case "new": return `${network} appeared on channel ${event.new}`;
+    case "back": return `${network} is back, on channel ${event.new}`;
+    case "gone": return `${network} is no longer heard on channel ${event.old}. It was switched off, moved to another channel, or is too far away`;
+    case "channel": return `${network} moved from channel ${event.old} to ${event.new}`;
+    case "name": return `${event.old ?? "A network"} is now called ${event.new ?? "something else"}`;
+    case "security": return `${network} changed its security from ${event.old} to ${event.new}`;
+    case "wps": return `${network} switched WPS ${onOff(event.new)}`;
+    case "pmf": return `${network} changed its protection of disconnect messages (PMF) from ${event.old} to ${event.new}`;
+    case "disconnect": return event.from_network ? `${network} disconnected ${who}${times}${why}` : `${who} left ${network}${times}${why}`;
+    case "flood": return `${number(event.count)} messages that disconnect devices from ${network}, in a short time. Somebody may be attacking it, or the access point is faulty. The sender's address can be faked`;
+    default: return event.kind;
+  }
+}
+
+function drawEvents() {
+  const events = state.events.filter((e) => !selected || e.bssid === selected).map((e) => ({ ...e, id: String(e.id) }));
+  fillTable($("events"), events, "id", () => {
+    const row = makeRow(["", "event"]);
+    row.cells[1].dir = "auto";
+    return row;
+  }, (row, event) => {
+    setText(row.cells[0], new Date(event.time * 1000).toLocaleTimeString("en-GB"));
+    setText(row.cells[1], describe(event));
+    row.cells[1].classList.toggle("bad", event.good === false);
+  });
+  $("events").hidden = !events.length;
+  $("events").closest(".card").querySelector(".empty").hidden = events.length > 0;
+
+  const flood = state.events.find((e) => e.kind === "flood" && e.age < ALARM_SECONDS);
+  $("alarm").hidden = !flood;
+  if (flood) setText($("alarm"), `${describe(flood)}.`);
+}
+
 // ---- Tables ----
 
 // Rows are kept and updated in place, so focus and text selection survive.
@@ -166,7 +224,7 @@ function drawTables() {
   const networks = [...state.networks].sort(byStrength("bssid"));
   setText($("networks-count"), networks.length || "");
   fillTable($("networks"), networks, "bssid", (n) => {
-    const row = makeRow(["", "", "n", "n", "", "n", "", "mac", "n"]);
+    const row = makeRow(["", "", "n", "n", "", "", "", "n", "", "mac", "n"]);
     row.cells[0].append(el("button", { type: "button", dir: "auto" }));
     signalCell(row.cells[1]);
     row.addEventListener("click", () => select(selected === n.bssid ? null : n.bssid));
@@ -182,10 +240,13 @@ function drawTables() {
     setText(row.cells[3], n.secondary ? "40 MHz" : "20 MHz");
     setText(row.cells[4], n.security);
     row.cells[4].classList.toggle("weak-security", ["Open", "WEP", "WPA"].includes(n.security));
-    setText(row.cells[5], n.clients);
-    setText(row.cells[6], n.maker ?? "–");
-    setText(row.cells[7], n.bssid);
-    setText(row.cells[8], n.age < 5 ? "now" : ago(n.age));
+    setText(row.cells[5], n.wps ? "On" : "Off");
+    row.cells[5].classList.toggle("weak-security", n.wps);
+    setText(row.cells[6], { off: "Off", optional: "Optional", required: "Required" }[n.pmf] ?? "–");
+    setText(row.cells[7], n.clients);
+    setText(row.cells[8], n.maker ?? "–");
+    setText(row.cells[9], n.bssid);
+    setText(row.cells[10], n.age < 5 ? "now" : ago(n.age));
     row.classList.toggle("selected", n.bssid === selected);
     row.classList.toggle("old", n.age > FRESH_SECONDS);
   });
@@ -366,6 +427,8 @@ function draw() {
     setText($("stay"), `Stay on channel ${network.channel}`);
     $("stay").hidden = !tuning.available || tuning.locked === network.channel;
   }
+  drawChecks();
+  drawEvents();
   drawTables();
   drawUsage();
   drawHandshake();

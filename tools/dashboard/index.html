@@ -56,6 +56,7 @@
     </section>
 
     <div class="wifi">
+    <p class="hint alarm" id="alarm" role="alert" hidden></p>
     <dl class="tiles">
       <div><dt>Networks</dt><dd id="t-networks">–</dd></div>
       <div><dt>Devices</dt><dd id="t-clients">–</dd></div>
@@ -69,6 +70,23 @@
       <p class="about">Each shape is one network. Its height is the signal strength where the board is, and its width is the part of the band it uses. Shapes that overlap have to share the air.</p>
       <div id="map" class="chart" tabindex="0" role="img" aria-label="Networks by channel and signal strength. The networks table below has the same data."></div>
     </section>
+
+    <div class="pair">
+      <section class="card">
+        <h2>Security check</h2>
+        <p class="about">Every network announces how it is protected. The board reads that, and tests nothing.</p>
+        <p class="hint" id="checks-hint">Choose your own network on the map or in the table of networks.</p>
+        <ul id="checks" hidden></ul>
+      </section>
+      <section class="card">
+        <h2>What happened</h2>
+        <p class="about">Networks that appear, go or change, and devices that are disconnected. Networks that were there from the beginning are not listed as new, and very weak ones (below -80 dBm) come and go without a note. Stay on one channel to miss less.</p>
+        <div class="scroll" id="events-list">
+          <table id="events"><thead><tr><th>Time</th><th>Event</th></tr></thead><tbody></tbody></table>
+        </div>
+        <p class="empty">Nothing yet.</p>
+      </section>
+    </div>
 
     <div class="pair">
       <section class="card">
@@ -123,7 +141,7 @@
       <h2>Networks <span class="count" id="networks-count"></span></h2>
       <div class="scroll">
         <table id="networks">
-          <thead><tr><th>Name</th><th>Signal</th><th class="n">Channel</th><th class="n">Width</th><th>Security</th><th class="n">Devices</th><th>Made by</th><th>Address (BSSID)</th><th class="n">Last heard</th></tr></thead>
+          <thead><tr><th>Name</th><th>Signal</th><th class="n">Channel</th><th class="n">Width</th><th>Security</th><th>WPS</th><th title="Protected management frames: disconnect messages cannot be faked">PMF</th><th class="n">Devices</th><th>Made by</th><th>Address (BSSID)</th><th class="n">Last heard</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>

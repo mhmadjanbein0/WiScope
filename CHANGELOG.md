@@ -1,5 +1,15 @@
 # Changelog
 
+## Not released yet
+
+### New
+
+- A security check for each network: is WPS on, are disconnect messages protected (PMF), and is the first WPA still allowed? The report has it too
+- A list of what happened: networks that appear, go or change, and devices that are disconnected
+- A warning when many devices are disconnected within a short time
+
+The board does not need to be flashed again for this.
+
 ## v3.0.0
 
 WiScope can now measure how busy the whole 2.4 GHz band is, whoever is sending. It needs an nRF24L01+, a small radio module for a few dollars. Without one, everything else works as before.

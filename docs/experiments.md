@@ -90,6 +90,18 @@ Let it measure for 15 minutes in the place where you use Wi-Fi, with the range s
 
 **Look at:** which of channels 1, 6 and 11 has the lowest columns and the fewest boxes. Neither is enough alone: the module does not notice weak networks, and the boxes do not say how much a network sends.
 
+## 14. Check your own network
+
+Click your network on the map and read "Security check". Is WPS on? Look for it in the settings of your router and turn it off.
+
+**Look at:** the check a few seconds later. It should change by itself, and "What happened" should say that WPS was switched off. [What do the settings mean?](handshake.md#what-else-to-check-in-your-router)
+
+## 15. Switch a network on and off
+
+Choose "All channels, one after another", because a hotspot picks its own channel, and wait a minute. Then turn on the hotspot of your phone, set to 2.4 GHz, and turn it off again after a minute.
+
+**Look at:** "What happened". The hotspot should appear, and later be no longer heard. Keep the phone near the board, because networks below -80 dBm are left out. That takes almost a minute, because a short silence proves nothing. Then stay on the channel of your network and turn off Wi-Fi on another device. Does it say goodbye?
+
 ## Look inside with Wireshark
 
 Watch the frames live in Wireshark, next to the dashboard, and save them too:

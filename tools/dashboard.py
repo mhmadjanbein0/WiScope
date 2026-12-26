@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import report
+import security
 import wiscope
 from airmodel import CHANNELS, Model
 from blemodel import BleModel
@@ -332,6 +333,8 @@ class Replay:
 def state(source, model, seconds):
     capture = source.capture
     result = model.snapshot(time.time(), seconds)
+    for network in result["networks"]:
+        network["checks"] = security.check(network)
     result.update({
         "status": {"state": source.state, "message": source.message},
         "bluetooth": source.bluetooth.snapshot(time.time(), seconds),
