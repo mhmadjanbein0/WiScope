@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <atomic>
+#include <esp_timer.h>
 #include <freertos/queue.h>
 
 #include "console.h"
@@ -61,7 +62,8 @@ void run(void*) {
         if (ready) ready = nrf24::sweep(module, report.busy);
         if (ready) report.sweeps++;
         if (millis() - startedMs >= kReportMs) {
-            report.connected = ready;
+            if (!ready) report = {};
+            report.timeUs = esp_timer_get_time();
             xQueueOverwrite(latest, &report);
             report = {};
             startedMs = millis();

@@ -358,6 +358,9 @@ class FakePort:
             self.out += hello(0) + frame_packet(1, data=beacon(element(0, b"Lab"))) + stats
             if b"ble" in data:
                 self.out += packet(wiscope.ADVERT, 3, ADVERT)
+        if b"spectrum on" in data:
+            self.out += packet(wiscope.SPECTRUM, 3, wiscope.SPECTRUM_HEADER.pack(0, 50) +
+                               struct.pack("<84H", 0, 25, 50, *[0] * 81))
 
     def read(self, size):
         if not self.out:
@@ -388,7 +391,7 @@ class BoardTest(unittest.TestCase):
         try:
             wait_for(lambda: board.message == "no board")
             wait_for(lambda: board.state == "live" and board.capture.channel == 6)
-            self.assertEqual(written[0], b"channel 6\nstream\n")
+            self.assertEqual(written[0], b"channel 6\nspectrum off\nstream\n")
             self.assertEqual(board.model.snapshot(time.time(), 60)["networks"][0]["ssid"], "Lab")
             board.tune(None)
             wait_for(lambda: written[-1] == b"hop\n")
@@ -412,11 +415,30 @@ class BoardTest(unittest.TestCase):
             wait_for(lambda: written[-1] == b"hop\n")
         finally:
             board.stop()
-        self.assertEqual(written[0], b"channel 6\nble\nstream\n")
+        self.assertEqual(written[0], b"channel 6\nble\nspectrum off\nstream\n")
         now = dashboard.state(board, board.model, 60)
         device = now["bluetooth"]["devices"][0]
         self.assertEqual((device["name"], device["address"]), ("WiScope", "c0:01:02:03:04:05"))
         self.assertEqual((now["totals"]["adverts"], now["tuning"]["listen"]), (1, "wifi"))
+
+
+    def test_measures_the_spectrum(self):
+        written = []
+        board = dashboard.Board(airmodel.Model(), wiscope.Capture(), lambda: FakePort(written),
+                                measuring=True)
+        busy = lambda: dashboard.state(board, board.model, 60)["spectrum"]["busy"]
+        board.start()
+        try:
+            wait_for(busy)
+            self.assertEqual(written[0], b"hop\nspectrum on\nstream\n")
+            self.assertEqual((busy()[:4], len(busy())), ([0, 50, 100, 0], 84))
+            board.measure(False)  # must not touch the other radio
+            wait_for(lambda: written[-1] == b"spectrum off\n")
+            board.measure(True)
+            wait_for(lambda: written[-1] == b"spectrum on\n")
+        finally:
+            board.stop()
+        self.assertEqual(written[-1], b"spectrum off\ntext\n")
 
 
 class ReplayTest(unittest.TestCase):
@@ -537,8 +559,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/api/other", '{"other": 1}', kind)[0], 404)
         self.assertEqual(self.source.listen, "ble")
         self.source.can_tune = False  # like a replay
-        for path, body in (("listen", '{"listen": "wifi"}'), ("channel", '{"channel": 1}')):
+        for path, body in (("listen", '{"listen": "wifi"}'), ("channel", '{"channel": 1}'),
+                           ("spectrum", '{"spectrum": true}')):
             self.assertEqual(self.ask("POST", f"/api/{path}", body, kind)[0], 409)
+
+    def test_switching_the_spectrum(self):
+        kind = {"Content-Type": "application/json"}
+        for wanted in (True, False, True):
+            status, body = self.ask("POST", "/api/spectrum", json.dumps({"spectrum": wanted}), kind)
+            self.assertEqual((status, json.loads(body)), (200, {"spectrum": wanted}))
+            now = json.loads(self.ask("GET", "/api/state?seconds=60")[1])
+            self.assertEqual(now["tuning"]["spectrum"], wanted)
+        for body in ('{"spectrum": 1}', '{"spectrum": "on"}', '{"spectrum": null}', "{}", "x"):
+            self.assertEqual(self.ask("POST", "/api/spectrum", body, kind)[0], 400, body)
+        self.assertTrue(self.source.measuring)
 
     def test_other_web_sites_are_refused(self):
         self.assertEqual(self.ask("GET", "/api/state", headers={"Host": "evil.example"})[0], 403)

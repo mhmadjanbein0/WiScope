@@ -38,6 +38,17 @@ static void test_known_advertisement() {
     TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, out, n);
 }
 
+static void test_known_spectrum() {
+    const uint16_t busy[] = {0, 1, 54, 300};
+    const uint8_t expected[] = {
+#include "golden_spectrum.inc"
+    };
+    uint8_t out[64];
+    const size_t n = wire::encodeSpectrum(9, 1000000, 54, busy, 4, out, sizeof(out));
+    TEST_ASSERT_EQUAL_UINT32(sizeof(expected), n);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, out, n);
+}
+
 // All lengths, worst case for COBS (no zeros): fits the promised size, and no zero
 // byte appears except at the two ends.
 static void test_every_length_fits_and_has_no_inner_zero() {
@@ -58,6 +69,8 @@ static void test_refuses_what_does_not_fit() {
     TEST_ASSERT_EQUAL_UINT32(0, wire::encodeFrame(0, {0, 0, 1, 0, 0}, frame, 100, out, sizeof(out)));
     TEST_ASSERT_EQUAL_UINT32(0, wire::encodeHello(0, 0, out, 5));
     TEST_ASSERT_EQUAL_UINT32(0, wire::encodeAdvert(0, advert(), out, sizeof(out)));
+    const uint16_t busy[84] = {0};
+    TEST_ASSERT_EQUAL_UINT32(0, wire::encodeSpectrum(0, 0, 0, busy, 84, out, sizeof(out)));
     wire::Advert tooLong = advert();
     tooLong.length = wire::kMaxAdvertLen + 1;
     uint8_t large[100];
@@ -68,6 +81,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_known_packet);
     RUN_TEST(test_known_advertisement);
+    RUN_TEST(test_known_spectrum);
     RUN_TEST(test_every_length_fits_and_has_no_inner_zero);
     RUN_TEST(test_refuses_what_does_not_fit);
     return UNITY_END();

@@ -68,6 +68,11 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(list(wiscope.Decoder().feed(golden("golden_advert.inc"))),
                          [(wiscope.ADVERT, 8, ADVERT)])
 
+    def test_spectrum_written_by_the_firmware(self):
+        payload = wiscope.SPECTRUM_HEADER.pack(1_000_000, 54) + struct.pack("<4H", 0, 1, 54, 300)
+        self.assertEqual(list(wiscope.Decoder().feed(golden("golden_spectrum.inc"))),
+                         [(wiscope.SPECTRUM, 9, payload)])
+
     def test_every_length_survives_in_small_pieces(self):
         for length in (0, 1, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 508, 4091):
             for fill in (b"\0", b"\x55"):
@@ -119,6 +124,11 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual((capture.adverts, capture.frames, capture.lost), (1, 0, 0))
         self.assertEqual((capture.board_dropped, capture.channel), (2, None))
         self.assertEqual(data, b"")
+
+    def test_a_spectrum_is_not_a_lost_packet(self):
+        spectrum = packet(wiscope.SPECTRUM, 2, wiscope.SPECTRUM_HEADER.pack(0, 54) + b"\1\0" * 84)
+        capture, _, _ = capture_of(hello(0) + frame(1) + spectrum + frame(3))
+        self.assertEqual((capture.frames, capture.lost), (2, 0))
 
     def test_bluetooth_file(self):
         out = io.BytesIO()

@@ -13,7 +13,7 @@
 //   wifi         back to Wi-Fi, on the channel as before
 //   both         Wi-Fi and Bluetooth LE. They take turns on the one radio, so both miss more.
 //   spectrum on  How busy the band is, from an nRF24L01+ module. It works next to all of the
-//   spectrum off above. Text mode only for now, and it replaces the lines about frames.
+//   spectrum off above. In text mode it replaces the lines about frames.
 #include <Arduino.h>
 #include <esp_timer.h>
 
@@ -148,9 +148,15 @@ void printBleIfDue() {
                     (unsigned)stats.received, (unsigned)stats.dropped);
 }
 
+void sendSpectrum(const spectrum::Report& report) {
+    const size_t n = wire::encodeSpectrum(sequence++, report.timeUs, report.sweeps, report.busy,
+                                          nrf24::kChannels, packet, sizeof(packet));
+    streamTo->write(packet, n);
+}
+
 // One character per MHz: "." for silence, "+" for a little, 1 to 9 for 10 to 90 percent.
 void printSpectrum(const spectrum::Report& report) {
-    if (!report.connected || report.sweeps == 0) {
+    if (report.sweeps == 0) {
         console::printf("nRF24: no answer. VCC 3V3, GND, CE 9, CSN 10, MOSI 11, SCK 12, MISO 13?\n");
         return;
     }
@@ -318,6 +324,8 @@ void loop() {
     wire::Advert advert;
     if (ble::next(advert, wifiOn ? 0 : 20)) handle(advert);
     spectrum::Report report;
-    if (spectrum::next(report) && spectrumOn && streamTo == nullptr) printSpectrum(report);
+    if (spectrum::next(report) && spectrumOn) {
+        streamTo != nullptr ? sendSpectrum(report) : printSpectrum(report);
+    }
     endDwellIfDue();
 }

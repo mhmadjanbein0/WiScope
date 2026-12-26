@@ -13,8 +13,8 @@
 namespace spectrum {
 
 struct Report {
-    bool connected;  // false: the module does not answer
-    uint16_t sweeps;
+    uint64_t timeUs;  // when it was finished
+    uint16_t sweeps;  // 0: the module does not answer
     uint16_t busy[nrf24::kChannels];  // in how many of the sweeps there was a signal
 };
 

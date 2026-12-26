@@ -22,8 +22,8 @@ import threading
 import time
 import zlib
 
-PROTOCOL_VERSION = 3
-HELLO, FRAME, STATS, HANDSHAKE, ADVERT = 1, 2, 3, 4, 5
+PROTOCOL_VERSION = 4
+HELLO, FRAME, STATS, HANDSHAKE, ADVERT, SPECTRUM = 1, 2, 3, 4, 5, 6
 BAUD = 921600
 
 # How a frame was sent: the flags in lib/wire/wire.h.
@@ -33,6 +33,9 @@ FRAME_HEADER = struct.Struct("<QbBBB")  # device time us, RSSI, channel, rate, f
 STATS_BODY = struct.Struct("<IIBII")
 # A Bluetooth LE advertisement: device time us, RSSI, kind, address type, address.
 ADVERT_HEADER = struct.Struct("<QbBB6s")
+# How busy the band is: device time us, times it looked. Then, for each MHz, how often there
+# was a signal.
+SPECTRUM_HEADER = struct.Struct("<QH")
 
 MAX_PACKET = 8192  # longer than any real packet; bounds memory if the input is noise
 

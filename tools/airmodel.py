@@ -303,15 +303,15 @@ def find_or_add(table, key, make, limit):
     return entry
 
 
-def time_spans(history, end, seconds, points=60):
+def time_spans(history, end, seconds, points=60, at_least=RATE_SECONDS):
     """The seconds (from, to) that each point of a line covers, oldest first. None: before
     the capture began.
 
-    Each point covers at least one sweep. Otherwise the line would jump whenever the
-    radio moves between a busy and a quiet channel.
+    Each point covers `at_least` this many seconds. The default is one sweep: otherwise the
+    line would jump whenever the radio moves between a busy and a quiet channel.
     """
     step = seconds // points
-    window = max(step, RATE_SECONDS)
+    window = max(step, at_least)
     first = history[0].second if history else end
     spans = []
     for i in range(points):

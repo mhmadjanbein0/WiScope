@@ -26,6 +26,10 @@ public:
         crc_ = crcUpdate(crc_, byte);
         cobs(byte);
     }
+    void u16(uint16_t v) {
+        u8(static_cast<uint8_t>(v));
+        u8(static_cast<uint8_t>(v >> 8));
+    }
     void u32(uint32_t v) {
         for (int i = 0; i < 4; ++i) u8(static_cast<uint8_t>(v >> (8 * i)));
     }
@@ -121,6 +125,16 @@ size_t encodeAdvert(uint32_t sequence, const Advert& advert, uint8_t* out, size_
     w.u8(advert.addressType);
     for (int i = 0; i < 6; ++i) w.u8(advert.address[i]);
     for (size_t i = 0; i < advert.length; ++i) w.u8(advert.data[i]);
+    return w.finish();
+}
+
+size_t encodeSpectrum(uint32_t sequence, uint64_t timeUs, uint16_t sweeps, const uint16_t* busy,
+                      size_t channels, uint8_t* out, size_t capacity) {
+    if (capacity < packetLimit(10 + 2 * channels)) return 0;
+    Writer w(Type::Spectrum, sequence, out);
+    w.u64(timeUs);
+    w.u16(sweeps);
+    for (size_t i = 0; i < channels; ++i) w.u16(busy[i]);
     return w.finish();
 }
 
