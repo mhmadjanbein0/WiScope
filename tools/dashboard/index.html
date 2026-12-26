@@ -33,6 +33,7 @@
         <label><input type="radio" name="range" value="300"><span>5 min</span></label>
         <label><input type="radio" name="range" value="900"><span>15 min</span></label>
       </fieldset>
+      <label id="measure" title="Needs an nRF24L01+ module on the board"><input type="checkbox"> Measure the whole band</label>
       <label><input type="checkbox" id="hide"> Hide names and addresses</label>
       <button type="button" id="report" class="wifi">Make a report</button>
       <div id="selection" hidden>
@@ -43,6 +44,16 @@
     </div>
 
     <p class="hint" id="both-hint" hidden>The board has one radio, so Wi-Fi and Bluetooth take turns. Each one is heard for about half of the time. <a href="#bluetooth">Go to Bluetooth</a></p>
+
+    <section class="card" id="band" hidden>
+      <h2>How busy the whole band is</h2>
+      <p class="about">The nRF24L01+ module looks at every MHz about 50 times per second. The columns show how often it found a signal, and the boxes above them show where the Wi-Fi networks are. It hears anything, so a busy part without a network can be Bluetooth or a microwave oven. It only notices strong signals, and a sender that is very close looks wider than it is.</p>
+      <p class="hint" id="band-hint" hidden></p>
+      <div id="spectrum" class="chart" tabindex="0" role="img" aria-label="How busy each MHz of the band is, with the Wi-Fi networks above. The table below has the same data."></div>
+      <ul class="legend" id="band-legend"></ul>
+      <div id="waterfall" class="chart" tabindex="0" role="img" aria-label="How busy each MHz of the band was over time, with the newest moment on top"></div>
+      <details><summary>Show as a table</summary><div class="scroll"><table id="band-table"><thead><tr><th>Frequency</th><th class="n">Busy</th><th>Wi-Fi networks there</th></tr></thead><tbody></tbody></table></div></details>
+    </section>
 
     <div class="wifi">
     <dl class="tiles">
