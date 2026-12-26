@@ -225,7 +225,8 @@ def ble_path(path):
 
 def spectrum_path(path):
     """lab.pcap, or lab-ble.pcap: lab-spectrum.csv"""
-    return os.path.splitext(path)[0].removesuffix("-ble") + "-spectrum.csv"
+    root = os.path.splitext(path)[0]
+    return (root[:-len("-ble")] if root.endswith("-ble") else root) + "-spectrum.csv"
 
 
 def outputs(path=None, wireshark=None):

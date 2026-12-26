@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 226" role="img" aria-labelledby="t d">
+  <title id="t">How the module measures</title>
+  <desc id="d">Three rows with 54 looks each. In 0, 5 and 27 of them there was a signal, so these frequencies are 0, 9 and 50 percent busy.</desc>
+  <style>
+    svg { --card: #ffffff; --line: #c2c2c2; --ink: #191919; --ink2: #5f5f5f; --soft: #f1f1f1; --blue: #257de0; --wash: #e6f0fc; --orange: #f47230; --violet: #6a4ce2; }
+    @media (prefers-color-scheme: dark) {
+      svg { --card: #191919; --line: #555555; --ink: #efefef; --ink2: #a6a6a6; --soft: #282828; --blue: #338ced; --wash: #16304d; --orange: #e76624; --violet: #9887ef; }
+    }
+    text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .s { font-size: 12.5px; fill: var(--ink2); }
+    .b { font-weight: 650; }
+    .on { fill: #ffffff; font-weight: 650; }
+    .m { text-anchor: middle; } .e { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); }
+    .box { fill: var(--soft); stroke: var(--line); }
+    .hot { fill: var(--wash); stroke: var(--blue); }
+    .solid { fill: var(--blue); }
+    .lost { fill: none; stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .axis { stroke: var(--line); fill: none; }
+    .flow { stroke: var(--blue); stroke-width: 2; fill: none; }
+    .head { fill: var(--blue); }
+  </style>
+  <rect class="card" x="0.5" y="0.5" width="879" height="225" rx="10"/>
+  <text x="24" y="32" class="b">One look says little, many looks say how busy it is</text>
+  <text x="24" y="54" class="s">54 looks at three frequencies, in one second. Blue: there was a signal.</text>
+  <text x="24" y="94" class="b">2412 MHz</text>
+  <rect class="box" x="110.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="119.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="129.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="138.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="148.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="158.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="167.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="177.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="186.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="196.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="206.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="215.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="225.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="234.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="244.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="254.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="263.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="273.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="282.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="292.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="302.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="311.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="321.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="330.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="340.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="350.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="359.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="369.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="378.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="388.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="398.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="407.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="417.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="426.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="436.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="446.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="455.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="465.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="474.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="484.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="494.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="503.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="513.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="522.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="532.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="542.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="551.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="561.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="570.8" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="580.4" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="590.0" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="599.6" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="609.2" y="78" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="618.8" y="78" width="7.6" height="24" rx="2"/>
+  <text x="640" y="94" class="b">0 of 54: 0%</text>
+  <text x="640" y="111" class="s">nobody</text>
+  <text x="24" y="140" class="b">2437 MHz</text>
+  <rect class="box" x="110.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="119.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="129.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="138.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="148.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="158.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="167.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="177.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="186.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="196.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="206.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="215.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="225.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="234.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="244.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="254.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="263.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="273.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="282.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="292.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="302.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="311.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="321.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="330.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="340.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="350.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="359.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="369.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="378.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="388.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="398.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="407.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="417.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="426.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="436.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="446.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="455.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="465.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="474.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="484.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="494.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="503.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="513.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="522.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="532.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="542.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="551.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="561.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="570.8" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="580.4" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="590.0" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="599.6" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="609.2" y="124" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="618.8" y="124" width="7.6" height="24" rx="2"/>
+  <text x="640" y="140" class="b">5 of 54: 9%</text>
+  <text x="640" y="157" class="s">a network that is waiting</text>
+  <text x="24" y="186" class="b">2457 MHz</text>
+  <rect class="box" x="110.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="119.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="129.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="138.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="148.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="158.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="167.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="177.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="186.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="196.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="206.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="215.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="225.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="234.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="244.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="254.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="263.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="273.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="282.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="292.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="302.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="311.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="321.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="330.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="340.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="350.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="359.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="369.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="378.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="388.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="398.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="407.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="417.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="426.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="436.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="446.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="455.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="465.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="474.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="484.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="494.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="503.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="513.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="522.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="532.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="542.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="551.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="561.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="570.8" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="580.4" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="590.0" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="box" x="599.6" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="609.2" y="170" width="7.6" height="24" rx="2"/>
+  <rect class="solid" x="618.8" y="170" width="7.6" height="24" rx="2"/>
+  <text x="640" y="186" class="b">27 of 54: 50%</text>
+  <text x="640" y="203" class="s">a large download</text>
+</svg>

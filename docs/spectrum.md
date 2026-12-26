@@ -1,0 +1,107 @@
+# The whole band
+
+*[← Bluetooth Low Energy](bluetooth.md) · Part 5 of 6 · [Try it yourself →](experiments.md)*
+
+Wi-Fi and Bluetooth are not alone on 2.4 GHz. Microwave ovens, wireless keyboards, toys and cameras use the same band. The radio of the ESP32 understands only Wi-Fi and Bluetooth, and it hears one channel at a time. A second radio for a few dollars, the **nRF24L01+**, fills the gap. It understands neither of them, but it can tell for every MHz whether *something* is sending.
+
+This part is optional. Without the module, everything else works as before.
+
+<img src="images/dashboard-spectrum-dark.png" alt="The spectrum on the dashboard: Wi-Fi networks as boxes, below them a column for each MHz that shows how busy it is, and below that how it changed over the last minute." width="880">
+
+*Invented example data. On the left a download on channel 1. In the middle a microwave oven, twice: it is wide, and no network explains it.*
+
+## Connecting the module
+
+<img src="images/nrf24-wiring.svg" alt="VCC to 3V3, GND to GND, CE to 9, CSN to 10, MOSI to 11, SCK to 12, MISO to 13. IRQ stays free." width="880">
+
+1. Unplug the USB cable first.
+2. Connect the seven wires. **VCC goes to 3V3. 5 V can destroy the module.**
+3. If the module has a socket for an antenna, screw the antenna on.
+4. Plug the cable in again and start the dashboard:
+
+```
+python tools/dashboard.py --spectrum
+```
+
+Or tick "Measure the whole band" on the page. If the module does not answer, the page says so. Then check the wires, above all MISO and MOSI, which are easy to swap. Short wires work better than long ones. If it answers only now and then, a capacitor of 10 µF or more between VCC and GND, close to the module, often helps.
+
+You need the **nRF24L01+**, with the plus. The older nRF24L01 measures differently. We tested the version with an amplifier and an antenna.
+
+## One bit, asked many times
+
+The module cannot say how strong a signal is. It answers a single question: is there something stronger than about -64 dBm on this frequency right now? Yes or no.
+
+One answer is worth little, because radios send in short bursts. So WiScope asks again and again. It goes through all 84 frequencies from 2400 to 2483 MHz, about 54 times per second, and counts:
+
+<img src="images/looks.svg" alt="Three rows with 54 looks each. In 0, 5 and 27 of them there was a signal, so these frequencies are 0, 9 and 50 percent busy." width="880">
+
+This is the core of [`lib/nrf24/nrf24.cpp`](../lib/nrf24/nrf24.cpp), shortened:
+
+```cpp
+for (uint8_t channel = 0; channel < kChannels; ++channel) {
+    write(bus, kChannel, channel);  // 2400 MHz + channel
+    bus.setCe(true);                // listen
+    bus.waitUs(kLookUs);            // 175 us, until the answer is valid
+    bus.setCe(false);
+    heard[channel] = read(bus, kPowerDetector) & 1;
+}
+```
+
+The module could also transmit, but WiScope has no code for that.
+
+Because it is a radio of its own, it does not take time from the other one. The ESP32 can stay on the channel of your network while the module watches the whole band. In our test, the ESP32 heard as many beacons with the module on as with it off.
+
+## Who is it?
+
+The module does not know. The shape and the time give hints:
+
+| Looks like | Could be |
+|------------|----------|
+| About 20 or 40 MHz wide, under the box of a network | Wi-Fi |
+| Wide, comes and goes, and no network explains it | A microwave oven |
+| Single spots all over the band | Bluetooth, which jumps from one frequency to the next |
+| A few MHz, all the time | A camera, a baby monitor or another device with its own radio |
+
+These are guesses. To be sure, switch the device off and see whether the signal goes away.
+
+We did that with a microwave oven, about one meter away from the module:
+
+| 2453 to 2466 MHz | Busy |
+|------------------|-----:|
+| While it was running | 18% |
+| Before and after | 0.3% |
+
+Other ovens can use another part of the band.
+
+## How to read the numbers
+
+- **0% does not mean silence.** Anything weaker than about -64 dBm is invisible, and that includes most networks of your neighbours. WiScope shows their boxes, because the ESP32 hears much weaker signals.
+- **A very close sender looks too wide.** Next to a laptop with a large download, all 84 frequencies became busy, not only those of its channel. From one meter away, the shape was in the right place, but still about 20 MHz too wide on each side. Keep the module away from the computer.
+- **The number is a sample.** Each frequency is looked at for less than 1% of the time. Over a minute that gives a good share, but a single short burst is easily missed.
+- **It is not the same as "How busy each channel is".** That chart adds up the frames that the ESP32 could read on its channel, weak ones too. This one counts any strong signal. The two do not have to agree.
+
+## The file
+
+With `-o`, the measurements are saved next to the capture:
+
+```
+python tools/dashboard.py --channel 6 --spectrum -o captures/lab.pcap
+```
+
+This writes `captures/lab.pcap` and `captures/lab-spectrum.csv`. A `.pcap` file holds frames, and this is not a frame, so it gets a simple table with a row per second:
+
+| time (UTC) | sweeps | 2400 | 2401 | ... | 2483 |
+|------------|-------:|-----:|-----:|-----|-----:|
+| 2026-12-26 18:49:28.330 | 54 | 0 | 2 | ... | 0 |
+
+"Sweeps" is how often the module went through the band in that second, and the other numbers say how often there was a signal. So 2 of 54 is 4%.
+
+`--replay captures/lab.pcap` plays both files together, and `--replay captures/lab-spectrum.csv` plays the table alone. You can open the table in a spreadsheet too. Save your work under another name, because a spreadsheet may change how the time is written, and then WiScope cannot play the file.
+
+## Read more
+
+- [Nordic Semiconductor: the product specification of the nRF24L01+](https://cdn.sparkfun.com/assets/home_page_posts/2/6/7/3/nRF24L01P.pdf) (PDF). Chapter 6.4 explains the one bit
+
+---
+
+Next: [Try it yourself →](experiments.md)

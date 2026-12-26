@@ -13,7 +13,7 @@
   <a href="#status">Status</a>
 </p>
 
-An ESP32-S3 listens to the Wi-Fi frames in the air and sends them over USB to your computer. There a dashboard shows networks, devices, how much each one transfers and how crowded the channels are. One click switches it to Bluetooth Low Energy, to see watches, trackers and beacons. It is passive: it never joins a network, transmits or disturbs anything.
+An ESP32-S3 listens to the Wi-Fi frames in the air and sends them over USB to your computer. There a dashboard shows networks, devices, how much each one transfers and how crowded the channels are. One click switches it to Bluetooth Low Energy, to see watches, trackers and beacons. With a small extra radio module, it also shows how busy the whole band is, whoever is sending. It is passive: it never joins a network, transmits or disturbs anything.
 
 <img src="docs/images/dashboard-dark.png" alt="The WiScope dashboard: networks across the band, frames over time, activity and busy time per channel, data per device, and when each device is active.">
 
@@ -39,6 +39,7 @@ WiScope takes that one ability and does it carefully: clean, modular, tested and
 | 🚦 **Measures the channels** | Frames per second by type, and how much of the time each channel is busy. |
 | 🔑 **Follows the WPA2 handshake** | Shows each of the four EAPOL messages live, with an explanation, and tells you which ones were missed. |
 | 🔵 **Finds Bluetooth LE devices** | Name, company, type and signal over time. Recognizes iBeacon, Eddystone and other known formats. |
+| 🌈 **Measures the whole band** | How busy each MHz from 2400 to 2483 is, with the Wi-Fi networks above it. This also shows what is neither Wi-Fi nor Bluetooth, such as a microwave oven. Needs an nRF24L01+ module. |
 | 🖥️ **Live dashboard** | Charts and tables in the browser, light or dark, on your computer only. |
 | 📄 **Makes a report** | One click gives a two-page summary of the Wi-Fi to save as PDF. Names and addresses are hidden unless you want them. |
 | 🦈 **Works with Wireshark** | Every frame arrives unchanged, with its time, signal and speed. Save it as `.pcap`, or watch it live. Bluetooth gets a file and a window of its own. |
@@ -53,13 +54,14 @@ The ESP32 can hardly read modern, fast Wi-Fi data. But the receiver confirms eac
 
 ## Learn how it works
 
-Five short pages with drawings explain everything from the beginning:
+Six short pages with drawings explain everything from the beginning:
 
 1. **[How Wi-Fi works](docs/how-wifi-works.md)**: channels, frames, and how devices share the air
 2. **[Promiscuous mode](docs/promiscuous-mode.md)**: how the ESP32 listens, and what it cannot hear
 3. **[The 4-way handshake](docs/handshake.md)**: how a device proves that it knows the password without sending it
 4. **[Bluetooth Low Energy](docs/bluetooth.md)**: how watches and beacons call out, and what they say about themselves
-5. **[Try it yourself](docs/experiments.md)**: ten experiments with your own network and devices, and filters for Wireshark
+5. **[The whole band](docs/spectrum.md)**: how a second radio finds what the ESP32 cannot understand, and how to connect it
+6. **[Try it yourself](docs/experiments.md)**: thirteen experiments with your own network and devices, and filters for Wireshark
 
 ## Quick start
 
@@ -68,6 +70,7 @@ You need:
 - An **ESP32-S3 N16R8** board (16 MB flash, 8 MB PSRAM) and a USB cable. The PSRAM holds the frames that arrive in bursts. No SD card is needed, because the computer saves the captures.
 - [PlatformIO](https://platformio.org/)
 - Python 3.8 or newer
+- Optional: an **nRF24L01+** module and seven wires, to [measure the whole band](docs/spectrum.md#connecting-the-module)
 - Optional: [Wireshark](https://www.wireshark.org/), to open captures, and to show who made a device and what kind of Bluetooth device it is
 
 ```
@@ -90,14 +93,19 @@ The dashboard opens at `http://127.0.0.1:8088`, and only your computer can reach
 
 <img src="docs/images/dashboard-bluetooth-dark.png" alt="The Bluetooth part of the dashboard: the signal of each device over the last minute, and a table with name, company, type and address." width="880">
 
-*Invented example data again.*
+**To see the whole band**, [connect the module](docs/spectrum.md#connecting-the-module) and tick "Measure the whole band". It works next to Wi-Fi and Bluetooth and takes no time from them.
+
+<img src="docs/images/dashboard-spectrum-dark.png" alt="The spectrum on the dashboard: Wi-Fi networks as boxes, a column for each MHz that shows how busy it is, and how it changed over the last minute." width="880">
+
+*Both pictures show invented example data.*
 
 <details>
 <summary><strong>If something does not work</strong></summary>
 
 - **The board stays silent after flashing:** press `RST` once. This happens when it was put into download mode by hand with `BOOT`.
 - **The port is busy:** only one program can use the board at a time.
-- **The dashboard says that the board uses another protocol:** the board and the programs must match. Flash the board again. This is also needed when you update from v1.
+- **The dashboard says that the board uses another protocol:** the board and the programs must match. Flash the board again. This is also needed when you update from an older version.
+- **The nRF24L01+ module does not answer:** check the wires with [the drawing](docs/spectrum.md#connecting-the-module). It needs 3.3 V, never 5 V.
 - **"Made by" or "Company" is empty:** install Wireshark on the computer, because the lists come from there. They need a few seconds to load. Private addresses, which most phones use, have no maker.
 
 </details>
@@ -108,6 +116,7 @@ The dashboard opens at `http://127.0.0.1:8088`, and only your computer can reach
 python tools/dashboard.py --channel 6 -o captures/lab.pcap  # stay on a channel, save everything
 python tools/dashboard.py --channel 6 --wireshark           # dashboard and live Wireshark together
 python tools/dashboard.py --listen both -o captures/lab.pcap  # Bluetooth too, in captures/lab-ble.pcap
+python tools/dashboard.py --spectrum -o captures/lab.pcap   # the whole band too, in captures/lab-spectrum.csv
 python tools/dashboard.py --replay captures/lab.pcap        # play a capture, no board needed
 python tools/wiscope.py                                     # only save, to captures/<date>.pcap
 python tools/wiscope.py --channel 6 --wireshark             # watch live in Wireshark
@@ -125,13 +134,14 @@ Captures also contain your neighbours' devices, so keep them to yourself. Git ig
 - One channel at a time. The data per device is complete only while the radio stays on one channel.
 - One radio for Wi-Fi and Bluetooth. Listening to both means hearing about half of each.
 - Of Bluetooth it hears only the advertisements of Bluetooth LE: no connections, no music, and no long advertisements of Bluetooth 5.
+- The nRF24L01+ module notices only strong signals, and it cannot tell who sent them.
 - It misses fast frames from far away, so a quiet chart does not prove that the air is quiet.
 
-How to read the numbers, what they include and what they miss: [for Wi-Fi](docs/promiscuous-mode.md#how-to-read-the-numbers) and [for Bluetooth](docs/bluetooth.md#how-to-read-the-numbers).
+How to read the numbers, what they include and what they miss: [for Wi-Fi](docs/promiscuous-mode.md#how-to-read-the-numbers), [for Bluetooth](docs/bluetooth.md#how-to-read-the-numbers) and [for the whole band](docs/spectrum.md#how-to-read-the-numbers).
 
 ## How it is built
 
-<img src="docs/images/architecture.svg" alt="The ESP32-S3 captures Wi-Fi frames and Bluetooth advertisements, reads them and sends them over USB. On the computer, a receiver passes them to a capture file, to Wireshark and to a model. A local web server turns the model into the dashboard, the report and a JSON API." width="880">
+<img src="docs/images/architecture.svg" alt="The ESP32-S3 captures Wi-Fi frames and Bluetooth advertisements, measures the band with an nRF24L01+ module, and sends them over USB. On the computer, a receiver passes them to a capture file, to Wireshark and to a model. A local web server turns the model into the dashboard, the report and a JSON API." width="880">
 
 What happens inside the board, step by step, is in [Promiscuous mode](docs/promiscuous-mode.md).
 
@@ -143,9 +153,9 @@ The parts are separate layers, so that a new one fits in without changing the re
 |-------|-----|-------|
 | **What you see** | Web dashboard | LCD on the board |
 | **Services** | Local web server, JSON API | AI analysis |
-| **Data** | Networks, devices, usage, channels, handshakes, Bluetooth LE devices | |
-| **Capture** | Frames and advertisements over USB, `.pcap`, Wireshark | |
-| **Radio** | Wi-Fi and Bluetooth LE of the ESP32-S3 | nRF24, CC1101, ESP32-C5 for 5 GHz |
+| **Data** | Networks, devices, usage, channels, handshakes, Bluetooth LE devices, how busy the band is | |
+| **Capture** | Frames and advertisements over USB, `.pcap`, `.csv`, Wireshark | |
+| **Radio** | Wi-Fi and Bluetooth LE of the ESP32-S3, nRF24L01+ module | CC1101, ESP32-C5 for 5 GHz |
 
 <details>
 <summary><strong>What each file does</strong></summary>
@@ -154,21 +164,24 @@ The parts are separate layers, so that a new one fits in without changing the re
 |------|--------------|
 | `src/capture.*` | Promiscuous mode, timestamps, frame queue in PSRAM |
 | `src/ble.*` | Passive Bluetooth LE scan, and its own queue in PSRAM |
+| `src/spectrum.*` | Measures the band with the nRF24L01+ module, in a task of its own |
 | `src/main.cpp` | Channel hopping, text and stream modes, commands |
 | `src/console.*` | Text and commands on both USB connectors |
 | `lib/ieee80211/` | 802.11 frame parser, no ESP32 dependency |
 | `lib/discovery/` | Tables of networks and clients, handshake tracking |
+| `lib/nrf24/` | Driver for the nRF24L01+, receiving only, no ESP32 dependency |
 | `lib/wire/` | USB packet format, no ESP32 dependency |
-| `tools/wiscope.py` | Capture program: raw frames and advertisements to `.pcap` and live Wireshark |
+| `tools/wiscope.py` | Capture program: raw frames and advertisements to `.pcap` and live Wireshark, the spectrum to `.csv` |
 | `tools/dashboard.py` | Dashboard program: reads the board or a saved capture, serves the page and the JSON API |
 | `tools/airmodel.py` | Turns frames into networks, devices and channel activity |
 | `tools/blemodel.py` | Turns advertisements into Bluetooth devices with a name, a company and a type |
+| `tools/spectrum.py` | How busy each MHz is, now and over time |
 | `tools/airtime.py` | How long frames and reservations keep a channel busy |
 | `tools/handshake.py` | Follows 4-way handshakes message by message |
 | `tools/report.py` | Hides names and addresses, and writes the summary of the report |
 | `tools/makers.py` | Who made a device, and the names of Bluetooth companies, services and types, from the installed Wireshark |
 | `tools/dashboard/` | The pages themselves, the dashboard and the report: HTML, CSS and JavaScript, no libraries |
-| `docs/` | How Wi-Fi, promiscuous mode, the handshake and Bluetooth LE work, with drawings |
+| `docs/` | How Wi-Fi, promiscuous mode, the handshake, Bluetooth LE and the measuring of the band work, with drawings |
 
 </details>
 
@@ -181,7 +194,7 @@ python -m unittest discover tools   # programs on the computer
 
 ## Status
 
-Version 2.0. This is what has been tested:
+Version 3.0. This is what has been tested:
 
 | Part | State |
 |------|-------|
@@ -200,16 +213,19 @@ Version 2.0. This is what has been tested:
 | iBeacon, Eddystone and AltBeacon | Tested only with example data, not with a real beacon |
 | Switching between Wi-Fi, Bluetooth and both | Tested on the board, nothing was lost on the way to the computer |
 | Bluetooth in `.pcap` files, Wireshark and replay | Tested on the board, files checked with Wireshark |
+| The whole band with an nRF24L01+ | Tested on the board with one module. A microwave oven was clearly visible in two runs. Not compared with a measuring device |
+| Saving and replaying the spectrum | Tested on the board, together with Wi-Fi and Bluetooth |
 
 ## Roadmap
 
 | Version | Focus |
 |---------|-------|
 | v1 | Passive Wi-Fi on 2.4 GHz |
-| **v2** (now) | Bluetooth Low Energy next to Wi-Fi: everything above |
-| v3 | External radio modules: nRF24, and CC1101 for frequencies below 1 GHz |
+| v2 | Bluetooth Low Energy next to Wi-Fi |
+| **v3** (now) | The whole 2.4 GHz band with an nRF24L01+ module: everything above |
 | v4 | 5 GHz with an ESP32-C5 |
 | v5 | AI analysis that reads the JSON API |
+| Later | A CC1101 module for frequencies below 1 GHz |
 
 **Not planned, on purpose:** jamming, deauthentication or any other attack. They affect other people's devices and are illegal in most countries.
 

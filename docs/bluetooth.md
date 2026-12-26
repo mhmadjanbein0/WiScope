@@ -1,6 +1,6 @@
 # Bluetooth Low Energy
 
-*[← The 4-way handshake](handshake.md) · Part 4 of 5 · [Try it yourself →](experiments.md)*
+*[← The 4-way handshake](handshake.md) · Part 4 of 6 · [The whole band →](spectrum.md)*
 
 Watches, earbuds, trackers and sensors use the same 2.4 GHz band as Wi-Fi, but they speak **Bluetooth Low Energy** (Bluetooth LE). A device that wants to be found calls out again and again: "I am here, and this is what I am." Such a call is an **advertisement**. It is not encrypted, because it is meant for strangers. WiScope collects these calls and shows who is around.
 
@@ -117,4 +117,4 @@ Advertisements belong to people around you. Look at your own devices, and do not
 
 ---
 
-Next: [Try it yourself →](experiments.md)
+Next: [The whole band →](spectrum.md)
