@@ -38,6 +38,8 @@ WiScope takes that one ability and does it carefully: clean, modular, tested and
 | 📊 **Measures data per device** | How many data frames each one sends and receives, how many had to be sent again, and when it is active. This works even when the data itself is too fast for the ESP32 to read. |
 | 🚦 **Measures the channels** | Frames per second by type, and how much of the time each channel is busy. |
 | 🔑 **Follows the WPA2 handshake** | Shows each of the four EAPOL messages live, with an explanation, and tells you which ones were missed. |
+| 🛡️ **Checks the security** | Shows for each network whether WPS is on and whether disconnect messages are protected (PMF), and warns when many devices are being disconnected. |
+| 🕒 **Remembers what happened** | Networks that appear, go, change their channel or their security, and devices that leave. |
 | 🔵 **Finds Bluetooth LE devices** | Name, company, type and signal over time. Recognizes iBeacon, Eddystone and other known formats. |
 | 🌈 **Measures the whole band** | How busy each MHz from 2400 to 2483 is, with the Wi-Fi networks above it. This also shows what is neither Wi-Fi nor Bluetooth, such as a microwave oven. Needs an nRF24L01+ module. |
 | 🖥️ **Live dashboard** | Charts and tables in the browser, light or dark, on your computer only. |
@@ -61,7 +63,7 @@ Six short pages with drawings explain everything from the beginning:
 3. **[The 4-way handshake](docs/handshake.md)**: how a device proves that it knows the password without sending it
 4. **[Bluetooth Low Energy](docs/bluetooth.md)**: how watches and beacons call out, and what they say about themselves
 5. **[The whole band](docs/spectrum.md)**: how a second radio finds what the ESP32 cannot understand, and how to connect it
-6. **[Try it yourself](docs/experiments.md)**: thirteen experiments with your own network and devices, and filters for Wireshark
+6. **[Try it yourself](docs/experiments.md)**: fifteen experiments with your own network and devices, and filters for Wireshark
 
 ## Quick start
 
@@ -177,6 +179,8 @@ The parts are separate layers, so that a new one fits in without changing the re
 | `tools/blemodel.py` | Turns advertisements into Bluetooth devices with a name, a company and a type |
 | `tools/spectrum.py` | How busy each MHz is, now and over time |
 | `tools/airtime.py` | How long frames and reservations keep a channel busy |
+| `tools/events.py` | Notices networks that come, go or change, and disconnected devices |
+| `tools/security.py` | Judges what a network announces about its protection |
 | `tools/handshake.py` | Follows 4-way handshakes message by message |
 | `tools/report.py` | Hides names and addresses, and writes the summary of the report |
 | `tools/makers.py` | Who made a device, and the names of Bluetooth companies, services and types, from the installed Wireshark |
@@ -206,6 +210,9 @@ Version 3.0. This is what has been tested:
 | Busy time per channel | Tested on the board, not compared with a measuring device |
 | WPA2 handshake | Tested on the board with a real phone, checked with Wireshark |
 | WPA3 handshake | Not tested |
+| Security check | Tested on the board. WPS and PMF of 724 real beacons were read exactly as Wireshark reads them, but none of these networks had PMF |
+| List of events | A phone hotspot that was switched on and off was noticed on the board. The other events are tested only with example data |
+| Warning about many disconnected devices | Tested only with example data |
 | Dashboard, replay and JSON API | Tested on the board, in light and dark |
 | Report as PDF | Tested on the board and with saved captures, printed with Microsoft Edge |
 | Live view in Wireshark | Tested on the board, alone and together with the dashboard: Wireshark received the same frames as the file |

@@ -172,6 +172,18 @@ td button:hover { background: none; text-decoration: underline; }
 .meter { width: 64px; height: 4px; border-radius: 2px; background: var(--accent-track); }
 .meter i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
 .weak-security::before { content: "▲ "; color: var(--warning); }
+#checks { list-style: none; margin: 10px 0 0; padding: 0; }
+#checks li { padding: 9px 0 9px 24px; position: relative; border-top: 1px solid var(--grid); }
+#checks li::before { position: absolute; left: 2px; content: "•"; color: var(--ink-2); }
+#checks li.good::before { content: "✓"; color: var(--good); }
+#checks li.bad::before { content: "▲"; color: var(--warning); }
+#checks p { margin: 0; color: var(--ink-2); max-width: 90ch; }
+#events-list { max-height: 300px; overflow-y: auto; }
+#events td { vertical-align: top; }
+#events td.event { white-space: normal; width: 100%; padding-right: 0; }
+#events td.bad::before { content: "▲ "; color: var(--warning); }
+.hint.alarm { margin: 0 0 14px; border: 1px solid var(--critical); background: none; }
+.hint.alarm::before { content: "▲ "; color: var(--critical); }
 .empty { color: var(--ink-2); margin: 10px 0 2px; }
 
 #tooltip {

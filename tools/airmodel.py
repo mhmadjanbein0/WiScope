@@ -8,9 +8,10 @@ from collections import deque
 
 import handshake
 from airtime import BLOCK_ACK, MAX_RESERVATION_US, ChannelClock
+from events import EventLog
 
 MANAGEMENT, CONTROL, DATA = 0, 1, 2
-PROBE_RESPONSE, BEACON = 5, 8
+PROBE_RESPONSE, BEACON, DISASSOCIATION, DEAUTHENTICATION = 5, 8, 10, 12
 CHANNELS = range(1, 14)
 NO_TID = 16  # frames without QoS share one stream of numbers
 
@@ -24,14 +25,15 @@ class Frame:
     __slots__ = ("kind", "subtype", "receiver", "transmitter", "bssid", "station",
                  "from_station", "announces", "ssid", "ap_channel", "secondary", "security",
                  "duration", "sequence", "tid", "payload", "retry", "window", "received",
-                 "handshake")
+                 "handshake", "wps", "pmf", "old_wpa", "reason")
 
     def __init__(self, kind, subtype):
         self.kind = kind
         self.subtype = subtype
         self.receiver = self.transmitter = self.bssid = self.station = None
         self.duration = 0       # microseconds that the frame reserves after itself
-        self.sequence = None    # data frames that carry something: number, stream and body
+        self.sequence = None    # data frames that carry something: number, stream and body.
+                                # Also of disconnect messages
         self.tid = NO_TID
         self.payload = b""
         self.retry = False      # the sender says that it sent this frame before
@@ -44,6 +46,10 @@ class Frame:
         self.ap_channel = None
         self.secondary = 0      # 40 MHz: the second channel is above (1) or below (-1)
         self.security = None
+        self.wps = None         # can devices join with a button or a PIN?
+        self.pmf = None         # protected management frames: "off", "optional" or "required"
+        self.old_wpa = False    # allows the first WPA too
+        self.reason = None      # disconnect messages: a number from the standard
 
 
 def readable(raw):
@@ -55,14 +61,21 @@ def readable(raw):
                    for c in raw.decode("utf-8", "replace"))
 
 
+def _parse_rsn(body, frame):
+    """How clients may prove who they are (the AKM list), and if management is protected."""
+    frame.security, pos = _rsn_security(body)
+    capabilities = body[pos] if len(body) >= pos + 2 else 0
+    frame.pmf = "required" if capabilities & 0x40 else "optional" if capabilities & 0x80 else "off"
+
+
 def _rsn_security(body):
-    """Reads how clients may prove who they are (the AKM list) from the RSN element."""
+    """(security, where the capabilities follow)"""
     pos = 6  # version 2, group cipher 4
     if len(body) < pos + 2:
-        return "WPA2"  # the standard's defaults apply
+        return "WPA2", len(body)  # the standard's defaults apply
     pos += 2 + 4 * int.from_bytes(body[pos:pos + 2], "little")
     if len(body) < pos + 2:
-        return "WPA2"
+        return "WPA2", len(body)
     count = int.from_bytes(body[pos:pos + 2], "little")
     pos += 2
     kinds = set()
@@ -82,12 +95,12 @@ def _rsn_security(body):
         elif suite[3] == 18:
             kinds.add("owe")
     if {"psk", "sae"} <= kinds:
-        return "WPA2/WPA3"
+        return "WPA2/WPA3", pos
     for kind, name in (("sae", "WPA3"), ("psk", "WPA2"), ("enterprise", "Enterprise"),
                        ("owe", "OWE")):
         if kind in kinds:
-            return name
-    return "Unknown"
+            return name, pos
+    return "Unknown", pos
 
 
 def _parse_elements(data, frame):
@@ -110,9 +123,13 @@ def _parse_elements(data, frame):
             side = body[1] & 0x03 if body[1] & 0x04 else 0
             frame.secondary = {1: 1, 3: -1}.get(side, 0)
         elif kind == 48:
-            frame.security = _rsn_security(body)
-        elif kind == 221 and body[:4] == b"\x00\x50\xf2\x01" and frame.security in ("Open", "WEP"):
-            frame.security = "WPA"
+            _parse_rsn(body, frame)
+        elif kind == 221 and body[:4] == b"\x00\x50\xf2\x01":
+            frame.old_wpa = True
+            if frame.security in ("Open", "WEP"):
+                frame.security = "WPA"
+        elif kind == 221 and body[:4] == b"\x00\x50\xf2\x04":
+            frame.wps = True
 
 
 def _parse_block_ack(data, frame):
@@ -182,7 +199,16 @@ def parse(data):
             frame.announces = True
             # The privacy bit alone means WEP, unless an element says otherwise.
             frame.security = "WEP" if data[body - 2] & 0x10 else "Open"
+            frame.wps = False
             _parse_elements(data[body:], frame)
+            if frame.security in ("WPA", "WEP", "Open"):
+                frame.old_wpa = False  # there is nothing newer
+        elif frame.subtype in (DISASSOCIATION, DEAUTHENTICATION):
+            frame.sequence = int.from_bytes(data[22:24], "little") >> 4
+            frame.retry = bool(flags & 0x08)
+            body = 24 + (4 if order else 0)
+            if len(data) >= body + 2 and not protected:
+                frame.reason = int.from_bytes(data[body:body + 2], "little")
     elif to_ds != from_ds:
         frame.bssid = addr1 if to_ds else addr2
         station = addr2 if to_ds else addr1
@@ -208,6 +234,9 @@ class _Network:
         self.channel = self.secondary = 0
         self.rssi = None
         self.security = "Unknown"
+        self.wps = self.pmf = None
+        self.old_wpa = False
+        self.watch = None  # what the event log knows
         self.frames = 0
         self.seen = 0.0
 
@@ -341,6 +370,7 @@ class Model:
         self._clock_channel = None
         self._knows_speeds = False  # captures saved by older versions do not have them
         self._handshakes = handshake.Handshakes()
+        self._events = EventLog()
         self._lock = threading.Lock()
         self._networks = {}
         self._clients = {}
@@ -362,6 +392,8 @@ class Model:
         if channel in CHANNELS:
             with self._lock:
                 self._counts(now, channel)[3] += seconds
+                self._events.listened(channel, seconds)
+                self._events.look_for_gone(now, self._networks)
 
     def _count_delivery(self, now, client, address, sent, frame):
         """Counts data frames once, however often and in whatever way we hear of them."""
@@ -421,9 +453,17 @@ class Model:
                 network.channel = frame.ap_channel or channel
                 network.secondary = frame.secondary
                 network.security = frame.security
+                network.pmf, network.old_wpa = frame.pmf, frame.old_wpa
+                if frame.subtype == BEACON or network.wps is None:
+                    network.wps = frame.wps
                 network.rssi = smooth(network.rssi, rssi)
                 network.seen = now
                 network.frames += 1
+                self._events.announced(now, channel, frame.bssid, network, frame,
+                                       frame.subtype == BEACON)
+            elif frame.kind == MANAGEMENT:
+                if frame.subtype in (DISASSOCIATION, DEAUTHENTICATION):
+                    self._events.disconnected(now, frame, self._networks.get(frame.bssid))
             elif frame.kind == DATA:
                 network = self._networks.get(frame.bssid)
                 if network is not None:
@@ -466,6 +506,7 @@ class Model:
                 "channels": self._channels(history, end, seconds),
                 "handshakes": {"complete": self._handshakes.complete,
                                "attempts": self._handshakes.rows(now)},
+                "events": self._events.rows(now, self._networks),
                 "knows_makers": self._makers is not None and self._makers.available,
             }
 
@@ -475,6 +516,7 @@ class Model:
     def _network_row(self, now, bssid, n):
         return {"number": n.number, "bssid": mac_text(bssid), "ssid": n.ssid, "channel": n.channel,
                 "secondary": n.secondary, "rssi": round(n.rssi), "security": n.security,
+                "wps": n.wps, "pmf": n.pmf, "old_wpa": n.old_wpa,
                 "maker": self._maker(bssid),
                 "frames": n.frames, "age": max(0, round(now - n.seen)),
                 "clients": sum(c.bssid == bssid for c in self._clients.values())}
