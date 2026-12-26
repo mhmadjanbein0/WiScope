@@ -1,6 +1,6 @@
 # The 4-way handshake
 
-*[← Promiscuous mode](promiscuous-mode.md) · Part 3 of 4 · [Try it yourself →](experiments.md)*
+*[← Promiscuous mode](promiscuous-mode.md) · Part 3 of 5 · [Bluetooth Low Energy →](bluetooth.md)*
 
 You type the Wi-Fi password into your phone. How does the router find out that it is correct, if everyone nearby is listening? The phone must never send it. Instead, both sides prove that they know it. On WPA2 this takes four messages.
 
@@ -50,4 +50,4 @@ A message heard several times is normal. The sender repeats it when no answer co
 
 ---
 
-Next: [Try it yourself →](experiments.md)
+Next: [Bluetooth Low Energy →](bluetooth.md)
