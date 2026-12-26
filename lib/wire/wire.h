@@ -13,7 +13,7 @@
 
 namespace wire {
 
-constexpr uint8_t kProtocolVersion = 3;
+constexpr uint8_t kProtocolVersion = 4;
 
 enum class Type : uint8_t {
     Hello = 1,  // version (1), device time us (8)
@@ -24,6 +24,9 @@ enum class Type : uint8_t {
     Handshake = 4,  // a complete 4-way handshake was heard: BSSID (6), client (6)
     Advert = 5,     // Bluetooth LE: device time us (8), RSSI (1, signed), kind (1),
                     // address type (1), address (6), data (0 to 31)
+    Spectrum = 6,   // nRF24L01+: device time us (8), how often it looked, or 0 if the module does
+                    // not answer (2), then for each MHz from 2400 on: how often there was a
+                    // signal (2)
 };
 
 // How a frame was sent. With its length, this gives the time it took on the air.
@@ -72,5 +75,7 @@ size_t encodeStats(uint32_t sequence, uint32_t received, uint32_t dropped, uint8
 size_t encodeHandshake(uint32_t sequence, const uint8_t* bssid, const uint8_t* station, uint8_t* out,
                        size_t capacity);
 size_t encodeAdvert(uint32_t sequence, const Advert& advert, uint8_t* out, size_t capacity);
+size_t encodeSpectrum(uint32_t sequence, uint64_t timeUs, uint16_t sweeps, const uint16_t* busy,
+                      size_t channels, uint8_t* out, size_t capacity);
 
 }  // namespace wire

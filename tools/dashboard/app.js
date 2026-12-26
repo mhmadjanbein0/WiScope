@@ -298,9 +298,30 @@ function selectBle(number) {
   draw();
 }
 
+// ---- The whole band ----
+
+function drawBand() {
+  const { answers, busy, first_mhz: first } = state.spectrum;
+  $("band").hidden = !state.tuning.spectrum;
+  if (!state.tuning.spectrum) return;
+  const waiting = answers === null && !busy;
+  $("band-hint").hidden = answers !== false && !waiting;
+  setText($("band-hint"), waiting ? (state.status.state === "ended" ? "Nothing was measured in this time." : "Waiting for the first measurement.")
+    : "The nRF24L01+ module does not answer. Is it connected? VCC to 3V3 (never 5 V), GND to GND, CE to 9, CSN to 10, MOSI to 11, SCK to 12, MISO to 13.");
+  $("band-legend").hidden = !busy;
+  $("band-table").closest("details").hidden = !busy;
+  const rows = (busy ?? []).map((share, i) => ({ id: String(first + i), share }));
+  fillTable($("band-table"), rows, "id", () => makeRow(["", "n", ""]), (row, { id, share }) => {
+    setText(row.cells[0], `${id} MHz`);
+    setText(row.cells[1], `${share}%`);
+    setText(row.cells[2], networksAt(Number(id)).map(nameOf).join(", ") || "–");
+  });
+}
+
 // ---- Page ----
 
-const charts = [new MapChart(), new TimelineChart(), new ActivityChart(), new BusyChart(), new DeviceChart(), new SignalChart()];
+const charts = [new MapChart(), new TimelineChart(), new ActivityChart(), new BusyChart(), new DeviceChart(), new SignalChart(),
+  new SpectrumChart(), new WaterfallChart()];
 
 function lostText() {
   const lost = state.totals.lost_on_board + state.totals.lost_on_usb;
@@ -308,8 +329,10 @@ function lostText() {
 }
 
 function showParts(listen) {
-  for (const part of document.querySelectorAll(".wifi")) part.hidden = listen === "ble";
-  for (const part of document.querySelectorAll(".ble")) part.hidden = listen === "wifi";
+  // The replay of a spectrum alone has neither.
+  $("listen").hidden = listen === null;
+  for (const part of document.querySelectorAll(".wifi")) part.hidden = !["wifi", "both"].includes(listen);
+  for (const part of document.querySelectorAll(".ble")) part.hidden = !["ble", "both"].includes(listen);
   $("both-hint").hidden = listen !== "both";
 }
 
@@ -319,8 +342,7 @@ function draw() {
   const place = { wifi: channelText, ble: "listening to Bluetooth", both: `Bluetooth and Wi-Fi ${channelText}` }[tuning.listen];
   setStatus(status.state, status.state === "live" ? `Board connected, ${place}` : status.message);
 
-  const fresh = state.networks.filter((n) => n.age <= FRESH_SECONDS).length;
-  setText($("t-networks"), fresh);
+  setText($("t-networks"), freshNetworks().length);
   setText($("t-clients"), state.clients.filter((c) => c.age <= 300).length);
   setText($("t-rate"), number(Math.round(state.rate)));
   setText($("t-handshakes"), state.handshakes.complete);
@@ -331,12 +353,14 @@ function draw() {
   channel.disabled = !tuning.available;
   if (Date.now() > tuningUntil && document.activeElement !== channel) channel.value = tuning.locked ?? "";
   $("listen").disabled = !tuning.available;
-  if (Date.now() > tuningUntil) document.querySelector(`#listen [value=${tuning.listen}]`).checked = true;
+  if (Date.now() > tuningUntil && tuning.listen) document.querySelector(`#listen [value=${tuning.listen}]`).checked = true;
+  $("measure").hidden = !tuning.available;
+  if (Date.now() > tuningUntil) $("measure").firstChild.checked = tuning.spectrum;
   showParts(tuning.listen);
 
   const network = state.networks.find((n) => n.bssid === selected);
   if (!network) selected = null;
-  $("selection").hidden = !network || tuning.listen === "ble";
+  $("selection").hidden = !network || !["wifi", "both"].includes(tuning.listen);
   if (network) {
     setText($("selection").firstElementChild, nameOf(network));
     setText($("stay"), `Stay on channel ${network.channel}`);
@@ -346,6 +370,7 @@ function draw() {
   drawUsage();
   drawHandshake();
   drawBluetooth();
+  drawBand();
   for (const chart of charts) chart.draw();
 }
 
@@ -364,7 +389,7 @@ function tune(channel) {
   return setRadio("channel", channel);
 }
 
-async function setRadio(what, value) { // what: "channel" or "listen"
+async function setRadio(what, value) { // what: "channel", "listen" or "spectrum"
   tuningUntil = Date.now() + 1500;
   try {
     await fetch(`/api/${what}`, {
@@ -400,6 +425,7 @@ for (let c = 1; c <= 13; c++) $("channel").append(el("option", { value: c }, `St
 fillLegends();
 $("channel").addEventListener("change", (event) => tune(event.target.value ? Number(event.target.value) : null));
 $("listen").addEventListener("change", (event) => setRadio("listen", event.target.value));
+$("measure").addEventListener("change", (event) => setRadio("spectrum", event.target.checked));
 $("range").addEventListener("change", (event) => { seconds = Number(event.target.value); refresh(); });
 $("hide").addEventListener("change", (event) => { hide = event.target.checked; refresh(); });
 $("report").addEventListener("click", () => {

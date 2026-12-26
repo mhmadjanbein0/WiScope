@@ -12,6 +12,8 @@
 //   ble          Bluetooth LE advertisements instead of Wi-Fi
 //   wifi         back to Wi-Fi, on the channel as before
 //   both         Wi-Fi and Bluetooth LE. They take turns on the one radio, so both miss more.
+//   spectrum on  How busy the band is, from an nRF24L01+ module. It works next to all of the
+//   spectrum off above. In text mode it replaces the lines about frames.
 #include <Arduino.h>
 #include <esp_timer.h>
 
@@ -20,6 +22,7 @@
 #include "console.h"
 #include "discovery.h"
 #include "ieee80211.h"
+#include "spectrum.h"
 #include "wire.h"
 
 namespace {
@@ -45,6 +48,7 @@ bool running = false;
 bool hopping = true;
 bool wifiOn = true;
 bool bleOn = false;
+bool spectrumOn = false;
 Print* streamTo = nullptr;  // null in text mode
 uint32_t sequence = 0;
 uint8_t packet[wire::kMaxPacketLen];
@@ -116,7 +120,7 @@ void handle(const capture::FrameRecord& record) {
 
     // Control frames are most of the traffic and say little, so they are only counted.
     if (streamTo == nullptr && frame.type != ieee80211::FrameType::Control &&
-        linesPrinted < kLinesPerChannel) {
+        !spectrumOn && linesPrinted < kLinesPerChannel) {
         linesPrinted++;
         printFrame(record, frame);
     }
@@ -126,7 +130,7 @@ void handle(const wire::Advert& advert) {
     if (streamTo != nullptr) {
         const size_t n = wire::encodeAdvert(sequence++, advert, packet, sizeof(packet));
         streamTo->write(packet, n);
-    } else if (linesPrinted < kLinesPerChannel) {
+    } else if (!spectrumOn && linesPrinted < kLinesPerChannel) {
         linesPrinted++;
         char address[18];
         ieee80211::formatMac(advert.address, address);
@@ -142,6 +146,35 @@ void printBleIfDue() {
     const ble::Stats stats = ble::stats();
     console::printf("\nBluetooth since boot: %u advertisements heard, %u dropped\n\n",
                     (unsigned)stats.received, (unsigned)stats.dropped);
+}
+
+void sendSpectrum(const spectrum::Report& report) {
+    const size_t n = wire::encodeSpectrum(sequence++, report.timeUs, report.sweeps, report.busy,
+                                          nrf24::kChannels, packet, sizeof(packet));
+    streamTo->write(packet, n);
+}
+
+// One character per MHz: "." for silence, "+" for a little, 1 to 9 for 10 to 90 percent.
+void printSpectrum(const spectrum::Report& report) {
+    if (report.sweeps == 0) {
+        console::printf("nRF24: no answer. VCC 3V3, GND, CE 9, CSN 10, MOSI 11, SCK 12, MISO 13?\n");
+        return;
+    }
+    char line[nrf24::kChannels + 1] = {};
+    size_t busiest = 0;
+    uint32_t sum = 0;
+    for (size_t i = 0; i < nrf24::kChannels; ++i) {
+        const uint32_t tenths = report.busy[i] * 10u / report.sweeps;
+        line[i] = report.busy[i] == 0 ? '.' : tenths == 0 ? '+' : '0' + (tenths < 9 ? tenths : 9);
+        if (report.busy[i] > report.busy[busiest]) busiest = i;
+        sum += report.busy[i];
+    }
+    const float all = report.sweeps;
+    console::printf("|2400     |2410     |2420     |2430     |2440     |2450     |2460     |2470     |80\n"
+                    "%s\n", line);
+    console::printf("%u sweeps, band %.1f%% busy, most at %u MHz: %.0f%%\n", report.sweeps,
+                    sum * 100 / all / nrf24::kChannels, (unsigned)(nrf24::kFirstMhz + busiest),
+                    report.busy[busiest] * 100 / all);
 }
 
 void printTable() {
@@ -253,8 +286,14 @@ void runCommand(const char* command, Print* from) {
         listenTo(true, false);
     } else if (strcmp(command, "both") == 0) {
         listenTo(true, true);
+    } else if (strcmp(command, "spectrum on") == 0) {
+        spectrumOn = spectrum::listen(true);
+    } else if (strcmp(command, "spectrum off") == 0) {
+        spectrumOn = false;
+        spectrum::listen(false);
     } else if (streamTo == nullptr) {
-        console::printf("Commands: stream, text, channel <1-13>, hop, ble, wifi, both\n");
+        console::printf("Commands: stream, text, channel <1-13>, hop, ble, wifi, both, "
+                        "spectrum on, spectrum off\n");
     }
 }
 
@@ -284,5 +323,9 @@ void loop() {
     }
     wire::Advert advert;
     if (ble::next(advert, wifiOn ? 0 : 20)) handle(advert);
+    spectrum::Report report;
+    if (spectrum::next(report) && spectrumOn) {
+        streamTo != nullptr ? sendSpectrum(report) : printSpectrum(report);
+    }
     endDwellIfDue();
 }

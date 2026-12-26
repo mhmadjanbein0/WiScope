@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 656" role="img" aria-labelledby="t d">
   <title id="t">How WiScope is built</title>
-  <desc id="d">The ESP32-S3 captures Wi-Fi frames and Bluetooth LE advertisements from the air and sends them over USB. On the computer, the receiver passes them to a file, to Wireshark and to the model. A local web server turns the model into the dashboard, the report and a JSON API.</desc>
+  <desc id="d">The ESP32-S3 captures Wi-Fi frames and Bluetooth LE advertisements from the air, and an nRF24L01+ module measures how busy the band is. All of it goes over USB. On the computer, the receiver passes them to a file, to Wireshark and to the model. A local web server turns the model into the dashboard, the report and a JSON API.</desc>
   <style>
     svg { --card: #ffffff; --line: #c2c2c2; --ink: #191919; --ink2: #5f5f5f; --soft: #f1f1f1; --blue: #257de0; --wash: #e6f0fc; --orange: #f47230; --violet: #6a4ce2; }
     @media (prefers-color-scheme: dark) {
@@ -37,7 +37,7 @@
   <text x="146" y="184.5" class="b m">Capture</text>
   <text x="146" y="202.5" class="s m">src/capture: Wi-Fi</text>
   <text x="146" y="219.5" class="s m">src/ble: Bluetooth LE</text>
-  <text x="146" y="236.5" class="s m">queues in PSRAM</text>
+  <text x="146" y="236.5" class="s m">src/spectrum: nRF24 module</text>
   <rect class="box" x="326" y="156" width="228" height="98" rx="6"/>
   <text x="440" y="184.5" class="b m">Main loop</text>
   <text x="440" y="202.5" class="s m">src/main: changes channels</text>
@@ -72,7 +72,7 @@
   <text x="440" y="372.5" class="b m">Model</text>
   <text x="440" y="390.5" class="s m">airmodel.py, airtime.py: Wi-Fi</text>
   <text x="440" y="407.5" class="s m">blemodel.py: Bluetooth LE</text>
-  <text x="440" y="424.5" class="s m">handshake.py, makers.py</text>
+  <text x="440" y="424.5" class="s m">spectrum.py: the whole band</text>
   <rect class="box" x="32" y="344" width="228" height="98" rx="6"/>
   <text x="146" y="372.5" class="b m">Local web server</text>
   <text x="146" y="390.5" class="s m">dashboard.py</text>
@@ -98,8 +98,8 @@
   <text x="444" y="612" class="s m">programs</text>
   <rect class="box" x="536" y="552" width="152" height="74" rx="6"/>
   <text x="612" y="577" class="b m">Capture file</text>
-  <text x="612" y="595" class="s m">.pcap, can be</text>
-  <text x="612" y="612" class="s m">played again</text>
+  <text x="612" y="595" class="s m">.pcap and .csv,</text>
+  <text x="612" y="612" class="s m">can be played again</text>
   <rect class="box" x="704" y="552" width="144" height="74" rx="6"/>
   <text x="776" y="577" class="b m">Wireshark</text>
   <text x="776" y="595" class="s m">everything,</text>

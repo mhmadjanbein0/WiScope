@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 442" role="img" aria-labelledby="t d">
+  <title id="t">How to connect the nRF24L01+</title>
+  <desc id="d">VCC to 3V3, never to 5 V. GND to GND, CE to 9, CSN to 10, MOSI to 11, SCK to 12 and MISO to 13. IRQ stays free.</desc>
+  <style>
+    svg { --card: #ffffff; --line: #c2c2c2; --ink: #191919; --ink2: #5f5f5f; --soft: #f1f1f1; --blue: #257de0; --wash: #e6f0fc; --orange: #f47230; --violet: #6a4ce2; }
+    @media (prefers-color-scheme: dark) {
+      svg { --card: #191919; --line: #555555; --ink: #efefef; --ink2: #a6a6a6; --soft: #282828; --blue: #338ced; --wash: #16304d; --orange: #e76624; --violet: #9887ef; }
+    }
+    text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+    .s { font-size: 12.5px; fill: var(--ink2); }
+    .b { font-weight: 650; }
+    .on { fill: #ffffff; font-weight: 650; }
+    .m { text-anchor: middle; } .e { text-anchor: end; }
+    .card { fill: var(--card); stroke: var(--line); }
+    .box { fill: var(--soft); stroke: var(--line); }
+    .hot { fill: var(--wash); stroke: var(--blue); }
+    .solid { fill: var(--blue); }
+    .lost { fill: none; stroke: var(--orange); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .axis { stroke: var(--line); fill: none; }
+    .flow { stroke: var(--blue); stroke-width: 2; fill: none; }
+    .power { stroke: var(--orange); stroke-width: 2; fill: none; }
+    .head { fill: var(--blue); }
+  </style>
+  <rect class="card" x="0.5" y="0.5" width="879" height="441" rx="10"/>
+  <text x="24" y="32" class="b">Seven wires between the module and the board</text>
+  <rect class="hot" x="96" y="64" width="150" height="330" rx="8"/>
+  <text x="171" y="90" class="b m">nRF24L01+</text>
+  <path class="axis" d="M96 84H62V70"/>
+  <rect class="box" x="55" y="52" width="14" height="18" rx="3"/>
+  <text x="24" y="112" class="s">antenna</text>
+  <rect class="box" x="640" y="64" width="150" height="330" rx="8"/>
+  <text x="715" y="90" class="b m">ESP32-S3</text>
+  <rect class="solid" x="186" y="113" width="60" height="22" rx="4"/>
+  <text x="216" y="129" class="on m">VCC</text>
+  <path class="power" d="M246 124H640"/>
+  <rect class="solid" x="640" y="113" width="60" height="22" rx="4"/>
+  <text x="670" y="129" class="on m">3V3</text>
+  <text x="443" y="117" class="s m">power: 3.3 V, never 5 V</text>
+  <rect class="solid" x="186" y="148" width="60" height="22" rx="4"/>
+  <text x="216" y="164" class="on m">GND</text>
+  <path class="power" d="M246 159H640"/>
+  <rect class="solid" x="640" y="148" width="60" height="22" rx="4"/>
+  <text x="670" y="164" class="on m">GND</text>
+  <text x="443" y="152" class="s m">ground</text>
+  <rect class="solid" x="186" y="183" width="60" height="22" rx="4"/>
+  <text x="216" y="199" class="on m">CE</text>
+  <path class="flow" d="M246 194H640"/>
+  <rect class="solid" x="640" y="183" width="60" height="22" rx="4"/>
+  <text x="670" y="199" class="on m">9</text>
+  <text x="443" y="187" class="s m">switches the receiver on and off</text>
+  <rect class="solid" x="186" y="218" width="60" height="22" rx="4"/>
+  <text x="216" y="234" class="on m">CSN</text>
+  <path class="flow" d="M246 229H640"/>
+  <rect class="solid" x="640" y="218" width="60" height="22" rx="4"/>
+  <text x="670" y="234" class="on m">10</text>
+  <text x="443" y="222" class="s m">says that a command begins and ends</text>
+  <rect class="solid" x="186" y="253" width="60" height="22" rx="4"/>
+  <text x="216" y="269" class="on m">MOSI</text>
+  <path class="flow" d="M246 264H640"/>
+  <rect class="solid" x="640" y="253" width="60" height="22" rx="4"/>
+  <text x="670" y="269" class="on m">11</text>
+  <text x="443" y="257" class="s m">commands to the module</text>
+  <rect class="solid" x="186" y="288" width="60" height="22" rx="4"/>
+  <text x="216" y="304" class="on m">SCK</text>
+  <path class="flow" d="M246 299H640"/>
+  <rect class="solid" x="640" y="288" width="60" height="22" rx="4"/>
+  <text x="670" y="304" class="on m">12</text>
+  <text x="443" y="292" class="s m">the clock of the conversation</text>
+  <rect class="solid" x="186" y="323" width="60" height="22" rx="4"/>
+  <text x="216" y="339" class="on m">MISO</text>
+  <path class="flow" d="M246 334H640"/>
+  <rect class="solid" x="640" y="323" width="60" height="22" rx="4"/>
+  <text x="670" y="339" class="on m">13</text>
+  <text x="443" y="327" class="s m">answers from the module</text>
+  <rect class="axis" x="186" y="358" width="60" height="22" rx="4"/>
+  <text x="216" y="374" class="s m">IRQ</text>
+  <text x="443" y="362" class="s m">not used, leave it free</text>
+  <text x="24" y="424" class="s">Go by the names that are printed on the module and on the board. The places of the pins differ.</text>
+</svg>

@@ -107,6 +107,8 @@ fieldset input:focus-visible + span { outline: 2px solid var(--accent); outline-
 #map { height: 290px; cursor: pointer; }
 #timeline, #channels, #busy { height: 220px; }
 #signals { height: 260px; cursor: pointer; }
+#waterfall { height: 240px; margin-top: 6px; }
+.chart text.lane { fill: var(--ink); pointer-events: none; }
 .chart text.device { fill: var(--ink); font-size: 14px; }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 0; padding: 0; color: var(--ink-2); }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }

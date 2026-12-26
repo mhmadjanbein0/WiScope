@@ -1,5 +1,33 @@
 # Changelog
 
+## v3.0.0
+
+WiScope can now measure how busy the whole 2.4 GHz band is, whoever is sending. It needs an nRF24L01+, a small radio module for a few dollars. Without one, everything else works as before.
+
+![The spectrum on the dashboard with invented example data](https://raw.githubusercontent.com/mhmadjanbein0/WiScope/v3.0.0/docs/images/dashboard-spectrum-dark.png)
+
+### New
+
+- A chart of how busy each MHz from 2400 to 2483 is, with the Wi-Fi networks above it, and how it changed over time
+- It also shows what is neither Wi-Fi nor Bluetooth, such as a microwave oven
+- It works next to Wi-Fi and Bluetooth and takes no time from them
+- `-o` saves the measurements as a table, such as `lab-spectrum.csv` next to `lab.pcap`, and `--replay` plays both together
+- `--spectrum` for both programs, and the commands `spectrum on` and `spectrum off` on the board
+- The spectrum in the JSON API
+- A new page explains [how it works and how to connect the module](https://github.com/mhmadjanbein0/WiScope/blob/v3.0.0/docs/spectrum.md), and there are three new experiments
+
+### When you update from v2
+
+- Flash the board again, even without the module. The programs and the board now use a newer protocol and must match.
+- Captures from older versions still play.
+
+### Good to know
+
+- The module only knows whether there is a signal stronger than about -64 dBm. Weak signals stay invisible, and it cannot tell who sent them.
+- A sender that is very close looks wider than it is.
+- The PDF report still covers only Wi-Fi.
+- It only listens. Use it on networks and devices that you own or have permission to test.
+
 ## v2.0.0
 
 WiScope now listens to Bluetooth Low Energy too. It shows the watches, trackers and beacons around the board, next to everything it already did for Wi-Fi.

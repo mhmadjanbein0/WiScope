@@ -2,5 +2,6 @@
 .vscode/
 *.pcap
 *.pcapng
+*-spectrum.csv
 __pycache__/
 captures/

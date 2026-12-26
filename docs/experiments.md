@@ -1,6 +1,6 @@
 # Try it yourself
 
-*[← Bluetooth Low Energy](bluetooth.md) · Part 5 of 5*
+*[← The whole band](spectrum.md) · Part 6 of 6*
 
 Small experiments with your own network and your own devices. Start the dashboard and stay on your channel. You find it in the Networks table:
 
@@ -71,6 +71,24 @@ Find a device with "Private, changes" that is near you, such as your phone. Leav
 Stay on Bluetooth for a minute and note "Advertisements per second". Then click "Both", wait a minute and compare.
 
 **Look at:** the number should be about half. [Why?](bluetooth.md#one-radio-for-two-jobs)
+
+## 11. Heat a cup of water
+
+This one and the next two need the [nRF24L01+ module](spectrum.md#connecting-the-module). Tick "Measure the whole band" and put the board about a meter away from your microwave oven. Heat a cup of water for 30 seconds.
+
+**Look at:** the lower part of "How busy the whole band is". Does something wide appear, and does it end with the oven? Which networks lie on it?
+
+## 12. Find your own network in the band
+
+Start a large download on a device that uses 2.4 GHz and is one or two meters away from the board.
+
+**Look at:** the columns below the box of your network. Then hold the board right next to the device. [Why does it become so wide?](spectrum.md#how-to-read-the-numbers)
+
+## 13. Find a better channel
+
+Let it measure for 15 minutes in the place where you use Wi-Fi, with the range set to 15 minutes.
+
+**Look at:** which of channels 1, 6 and 11 has the lowest columns and the fewest boxes. Neither is enough alone: the module does not notice weak networks, and the boxes do not say how much a network sends.
 
 ## Look inside with Wireshark
 

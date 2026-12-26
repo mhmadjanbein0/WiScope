@@ -11,6 +11,9 @@ const DIRECTIONS = [["sent", "Sent by the device"], ["received", "Received by th
 const FULL_FRAME_BYTES = 1500;
 const ROW_HEIGHT = 24;
 const LEVELS = [["Up to 10 per second", 0, 0.25], ["Up to 100", 10, 0.5], ["More than 100", 100, 1]];
+const BAND_LEVELS = [["Under 10%", 1, 0.25], ["10 to 29%", 10, 0.5], ["30 to 59%", 30, 0.75], ["60% or more", 60, 1]];
+const MOST_LANES = 4; // rows of networks above the spectrum
+const LANE_HEIGHT = 22;
 const FEW_FRAMES = 50; // below this, a percentage says nothing
 const MOST_LINES = 20; // more lines than this cannot be told apart
 const FRESH_SECONDS = 30; // older networks leave the map and are dimmed in the table
@@ -19,6 +22,16 @@ const $ = (id) => document.getElementById(id);
 const color = (name) => `var(--${name})`;
 const number = (n) => n.toLocaleString("en-US");
 const nameOf = (network) => network.ssid ?? "Hidden network";
+const freshNetworks = () => state.networks.filter((n) => n.age <= FRESH_SECONDS);
+
+// The part of the band that a network uses, in MHz. 40 MHz adds 20 on one side.
+function bandOf(network) {
+  const middle = 2407 + 5 * network.channel;
+  return [middle - 10 + Math.min(0, network.secondary * 20), middle + 10 + Math.max(0, network.secondary * 20)];
+}
+
+const networksAt = (mhz) => freshNetworks().filter((n) => bandOf(n)[0] <= mhz && mhz <= bandOf(n)[1])
+  .sort((a, b) => b.rssi - a.rssi);
 
 // "TP-Link Systems Inc (a0:01)": the end of the address tells two of the same maker apart.
 function deviceName(device) {
@@ -99,10 +112,7 @@ class Chart {
     this.box = $(id);
     this.margin = margin;
     this.active = null;
-    this.box.addEventListener("pointermove", (event) => {
-      const area = this.box.getBoundingClientRect();
-      this.point(this.at(event.clientX - area.left, event.clientY - area.top));
-    });
+    this.box.addEventListener("pointermove", (event) => this.pointAt(event));
     this.box.addEventListener("pointerleave", () => this.point(null));
     this.box.addEventListener("blur", () => this.point(null));
     this.box.addEventListener("keydown", (event) => {
@@ -115,6 +125,11 @@ class Chart {
       this.point(Math.min(last, Math.max(0, next)));
     });
     new ResizeObserver(() => this.draw()).observe(this.box);
+  }
+
+  pointAt(event) {
+    const area = this.box.getBoundingClientRect();
+    this.point(this.at(event.clientX - area.left, event.clientY - area.top));
   }
 
   point(index) {
@@ -193,7 +208,7 @@ class MapChart extends Chart {
   draw() {
     // Keep pointing at the same network when the list changes.
     const kept = this.items[this.active]?.bssid;
-    this.items = !state ? [] : state.networks.filter((n) => n.age <= FRESH_SECONDS)
+    this.items = !state ? [] : freshNetworks()
       .sort((a, b) => a.channel - b.channel || a.bssid.localeCompare(b.bssid));
     if (kept) {
       const index = this.items.findIndex((n) => n.bssid === kept);
@@ -532,7 +547,214 @@ class SignalChart extends Chart {
   }
 }
 
+// What the two charts of the whole band share: one MHz is as wide and in the same place in both.
+class BandChart extends Chart {
+  first() { return state.spectrum.first_mhz; }
+  mhz() { return state.spectrum.busy?.length ?? 0; }
+  x(mhz) { // the left end of its column. The middle is at mhz + 0.5
+    return this.margin.left + ((mhz - this.first()) / this.mhz()) * (this.right - this.margin.left);
+  }
+  column(x) {
+    const column = Math.floor(((x - this.margin.left) / (this.right - this.margin.left)) * this.mhz());
+    return column >= 0 && column < this.mhz() ? column : null;
+  }
+
+  draw() {
+    if (!state) return;
+    this.box.hidden = !state.spectrum.busy;
+    if (this.active !== null && this.active >= this.count()) this.point(null);
+    super.draw();
+  }
+
+  markSelected(root) {
+    const network = freshNetworks().find((n) => n.bssid === selected);
+    if (!network) return;
+    const [from, to] = bandOf(network).map((mhz) => this.x(mhz + 0.5));
+    svg(root, "rect", { x: from, width: to - from, y: this.margin.top, height: this.bottom - this.margin.top, fill: color("wash") });
+  }
+
+  frequencies(root) {
+    const every = this.width < 600 ? 20 : 10;
+    for (let mhz = this.first(); mhz < this.first() + this.mhz(); mhz += every) {
+      svg(root, "text", { x: this.x(mhz + 0.5), y: this.bottom + 18, "text-anchor": "middle" }, mhz);
+    }
+    svg(root, "text", { x: this.right, y: this.height - 3, "text-anchor": "end" }, "MHz");
+  }
+}
+
+// The Wi-Fi networks, and below them one column per MHz. What can be pointed at: first every
+// MHz, then every network.
+class SpectrumChart extends BandChart {
+  constructor() {
+    super("spectrum", { left: 62, right: 14, top: 10, bottom: 38 });
+    this.lanes = []; // {network, lane}
+    this.box.addEventListener("click", (event) => {
+      this.pointAt(event); // a finger does not move over it first
+      this.choose();
+    });
+    this.box.addEventListener("keydown", (event) => { if (event.key === "Enter") this.choose(); });
+  }
+
+  choose() {
+    const network = this.lanes[this.active - this.mhz()]?.network;
+    if (this.active !== null && network) select(network.bssid === selected ? null : network.bssid);
+  }
+
+  count() { return state?.spectrum.busy ? this.mhz() + this.lanes.length : 0; }
+  at(x, y) {
+    if (!this.count()) return null;
+    if (y < this.margin.top - 8) {
+      const index = this.lanes.findIndex(({ network, lane }) => {
+        const [from, to] = bandOf(network).map((mhz) => this.x(mhz + 0.5));
+        return x >= from && x <= to && Math.floor(y / LANE_HEIGHT) === lane;
+      });
+      return index < 0 ? null : this.mhz() + index;
+    }
+    return y > this.bottom ? null : this.column(x);
+  }
+
+  draw() {
+    if (!state) return;
+    const kept = this.lanes[this.active - this.mhz()]?.network.bssid;
+    // The strongest first. Each goes to the first row in which its part of the band is free.
+    const rows = [];
+    this.lanes = [];
+    this.leftOut = 0;
+    for (const network of freshNetworks().sort((a, b) => (b.bssid === selected) - (a.bssid === selected) ||
+        b.rssi - a.rssi || a.bssid.localeCompare(b.bssid))) {
+      const [from, to] = bandOf(network);
+      let lane = rows.findIndex((row) => row.every(([low, high]) => to <= low || from >= high));
+      if (lane < 0) lane = rows.length;
+      if (lane >= MOST_LANES) {
+        this.leftOut++; // the table and the tooltip have it
+        continue;
+      }
+      (rows[lane] ??= []).push([from, to]);
+      this.lanes.push({ network, lane });
+    }
+    if (this.active !== null && kept) {
+      const index = this.lanes.findIndex(({ network }) => network.bssid === kept);
+      this.active = index < 0 ? null : this.mhz() + index;
+      if (index < 0) $("tooltip").hidden = true;
+    }
+    this.margin.top = 10 + rows.length * LANE_HEIGHT;
+    this.box.style.height = `${this.margin.top + 190 + this.margin.bottom}px`;
+    super.draw();
+  }
+
+  render(root) {
+    const { busy } = state.spectrum;
+    this.markSelected(root);
+    // Never less than 10%, so that a quiet band also looks quiet.
+    const y = this.valueAxis(root, Math.max(10, ...busy), "%");
+    this.frequencies(root);
+    const gap = this.x(1) - this.x(0) > 6 ? 2 : 0.5;
+    busy.forEach((share, i) => {
+      const left = this.x(this.first() + i) + gap / 2, right = this.x(this.first() + i + 1) - gap / 2;
+      if (i === this.active) {
+        svg(root, "rect", { x: left - gap / 2, width: right - left + gap, y: this.margin.top, height: this.bottom - this.margin.top, fill: color("grid") });
+      }
+      if (!share) return;
+      const top = y(share), r = Math.min(3, (right - left) / 2, this.bottom - top);
+      svg(root, "path", { fill: color("accent"), d: `M${left} ${this.bottom}V${top + r}Q${left} ${top} ${left + r} ${top}H${right - r}Q${right} ${top} ${right} ${top + r}V${this.bottom}Z` });
+    });
+
+    this.lanes.forEach(({ network, lane }, i) => {
+      const [from, to] = bandOf(network).map((mhz) => this.x(mhz + 0.5));
+      const stands = network.bssid === selected || this.active === this.mhz() + i;
+      svg(root, "rect", { x: from + 1, width: to - from - 2, y: lane * LANE_HEIGHT + 1, height: LANE_HEIGHT - 4, rx: 4, cursor: "pointer",
+        fill: color("accent"), "fill-opacity": stands ? 0.25 : 0.1, stroke: color(stands ? "accent" : "axis") });
+      const letters = Math.floor((to - from - 12) / 7), name = nameOf(network);
+      if (letters < 3) return;
+      svg(root, "text", { x: (from + to) / 2, y: lane * LANE_HEIGHT + 14, "text-anchor": "middle", class: "lane" },
+        name.length > letters ? `${name.slice(0, letters - 1)}…` : name);
+    });
+
+    if (this.leftOut) {
+      svg(root, "text", { x: this.margin.left - 8, y: (MOST_LANES - 1) * LANE_HEIGHT + 14, "text-anchor": "end" }, `+${this.leftOut} more`);
+    }
+
+    if (this.active === null) return;
+    if (this.active < this.mhz()) {
+      const mhz = this.first() + this.active, there = networksAt(mhz);
+      const lines = there.slice(0, 4).map((n) => [nameOf(n), `channel ${n.channel}, ${n.rssi} dBm`]);
+      if (there.length > 4) lines.push([`${there.length - 4}`, "more networks"]);
+      showTooltip(this.box, this.x(mhz + 0.5), this.margin.top + 24, `${mhz} MHz`, [
+        [`${busy[this.active]}%`, "of the time busy", color("accent")],
+        ...(there.length ? lines : [["No Wi-Fi network", "heard here"]])]);
+    } else {
+      const { network, lane } = this.lanes[this.active - this.mhz()], [from, to] = bandOf(network);
+      showTooltip(this.box, this.x((from + to) / 2), lane * LANE_HEIGHT + 20, nameOf(network), [
+        [`${from} to ${to} MHz`, `channel ${network.channel}`], [`${network.rssi} dBm`, "signal"]]);
+    }
+  }
+}
+
+// One row per moment, the newest on top, and one cell per MHz.
+class WaterfallChart extends BandChart {
+  constructor() {
+    super("waterfall", { left: 62, right: 14, top: 4, bottom: 38 });
+    this.box.addEventListener("keydown", (event) => {
+      const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!step || !this.count()) return;
+      event.preventDefault();
+      const next = (this.active ?? -this.mhz()) + step * this.mhz();
+      if (next >= 0 && next < this.count()) this.point(next);
+    });
+  }
+
+  count() { return state?.spectrum.busy ? this.mhz() * state.spectrum.timeline.length : 0; }
+  row(index) { return this.margin.top + (index / state.spectrum.timeline.length) * (this.bottom - this.margin.top); }
+  at(x, y) {
+    if (!this.count()) return null;
+    const column = this.column(x), rows = state.spectrum.timeline.length;
+    const row = Math.floor(((y - this.margin.top) / (this.bottom - this.margin.top)) * rows);
+    return column === null || row < 0 || row >= rows ? null : row * this.mhz() + column;
+  }
+
+  render(root) {
+    const { timeline, step } = state.spectrum, last = timeline.length - 1;
+    const moments = [...timeline].reverse();
+    // Thousands of cells, so each colour is one shape and neighbours of the same colour are joined.
+    const none = "none", silent = "silent", shapes = new Map([[none, ""], [silent, ""], ...BAND_LEVELS.map((level) => [level, ""])]);
+    moments.forEach((shares, row) => {
+      const top = this.row(row), height = this.row(row + 1) - top;
+      const levels = Array.from({ length: this.mhz() }, (_, i) => shares === null ? none
+        : BAND_LEVELS.findLast(([, from]) => shares[i] >= from) ?? silent);
+      for (let from = 0; from < levels.length;) {
+        let to = from + 1;
+        while (levels[to] === levels[from]) to++;
+        const left = this.x(this.first() + from);
+        shapes.set(levels[from], `${shapes.get(levels[from])}M${left} ${top}H${this.x(this.first() + to)}v${height}H${left}Z`);
+        from = to;
+      }
+    });
+    for (const [level, d] of shapes) {
+      if (!d) continue;
+      const signal = Array.isArray(level);
+      svg(root, "path", { d, fill: color(signal ? "accent" : "grid"), "fill-opacity": signal ? level[2] : level === none ? 0.35 : 1, "shape-rendering": "crispEdges" });
+    }
+    this.markSelected(root);
+    this.frequencies(root);
+    svg(root, "text", { x: this.margin.left - 8, y: this.margin.top + 10, "text-anchor": "end" }, "now");
+    svg(root, "text", { x: this.margin.left - 8, y: this.bottom, "text-anchor": "end" }, ago(last * step));
+    if (this.active === null) return;
+    const row = Math.floor(this.active / this.mhz()), column = this.active % this.mhz();
+    const mhz = this.first() + column, when = row ? ago(row * step) : "now";
+    svg(root, "rect", { x: this.x(mhz), width: this.x(mhz + 1) - this.x(mhz), y: this.row(row), height: this.row(1) - this.row(0), fill: "none", stroke: color("ink"), "stroke-width": 1.5 });
+    showTooltip(this.box, this.x(mhz + 1), this.row(row), `${mhz} MHz`,
+      [moments[row] === null ? ["Not measured", when] : [`${moments[row][column]}%`, `busy, ${when}`]]);
+  }
+}
+
 function fillLegends() {
+  if ($("band-legend")) { // the report has none
+    for (const [label, paint, opacity] of [["No signal", "grid", 1], ...BAND_LEVELS.map(([label, , o]) => [label, "accent", o])]) {
+      const item = el("li");
+      item.append(el("span", { class: "key", style: `background:${color(paint)};opacity:${opacity}` }), label);
+      $("band-legend").append(item);
+    }
+  }
   for (const [label, , opacity] of LEVELS) {
     const item = el("li");
     item.append(el("span", { class: "key", style: `background:${color("accent")};opacity:${opacity}` }), label);

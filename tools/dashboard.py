@@ -4,16 +4,21 @@
     python tools/dashboard.py                       all channels
     python tools/dashboard.py --channel 6           stay on one channel
     python tools/dashboard.py --listen ble          start with Bluetooth LE instead of Wi-Fi
+    python tools/dashboard.py --spectrum            also measure how busy the whole band is, with
+                                                    an nRF24L01+ module on the board
     python tools/dashboard.py -o captures/lab.pcap  also save everything for Wireshark. Bluetooth
-                                                    goes to captures/lab-ble.pcap
+                                                    goes to captures/lab-ble.pcap, and the
+                                                    spectrum to captures/lab-spectrum.csv
     python tools/dashboard.py --wireshark           also show every frame live in Wireshark
-    python tools/dashboard.py --replay lab.pcap     play a saved capture, no board needed
+    python tools/dashboard.py --replay lab.pcap     play a saved capture, no board needed. If
+                                                    lab-spectrum.csv is next to it, both play
 
 Needs pyserial (pip install pyserial). Ctrl+C stops it. Only this computer can open the page.
 The page reads GET /api/state?seconds=60, which any other program may use too. With &hide=1
 it has no names and addresses.
 """
 import argparse
+import datetime
 import json
 import os
 import struct
@@ -29,6 +34,7 @@ import wiscope
 from airmodel import CHANNELS, Model
 from blemodel import BleModel
 from makers import BluetoothNames, Makers
+from spectrum import SpectrumModel
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {
@@ -49,8 +55,11 @@ class Board:
 
     can_tune = True
 
-    def __init__(self, model, capture, open_port, channel=None, bluetooth=None, listen="wifi"):
+    def __init__(self, model, capture, open_port, channel=None, bluetooth=None, listen="wifi",
+                 measuring=False):
         self.model = model
+        self.spectrum = SpectrumModel()
+        self.measuring = measuring  # the spectrum, if there is a module for it
         self.bluetooth = bluetooth or BleModel()
         self.listen_to(listen)
         self.capture = capture
@@ -75,6 +84,9 @@ class Board:
             self.bluetooth.prepare()
         self.listen = listen
 
+    def measure(self, on):
+        self.measuring = on
+
     def _run(self):
         while not self._stop.is_set():
             try:
@@ -89,20 +101,24 @@ class Board:
         self.capture.connected = False
         self.message = "Waiting for the board to answer"
         last_heard = last_stats = time.monotonic()
-        last_asked, sent = float("-inf"), None
+        last_asked, sent, sent_measuring = float("-inf"), None, None
         while not self._stop.is_set():
             now = time.monotonic()
             silent = now - last_heard > 3  # the board reports several times a second
             if silent:
                 self.state, self.message = "waiting", (
                     "The board does not answer. Is the WiScope firmware on it?")
-            wanted = self.locked, self.listen
+            wanted, measuring = (self.locked, self.listen), self.measuring
+            measure = wiscope.spectrum_command(measuring)
             if (silent or not self.capture.connected) and now - last_asked > 1:
-                port.write((wiscope.radio_command(*wanted) + "stream\n").encode())
-                last_asked, sent = now, wanted
+                port.write((wiscope.radio_command(*wanted) + measure + "stream\n").encode())
+                last_asked, sent, sent_measuring = now, wanted, measuring
             elif wanted != sent:
                 port.write(wiscope.radio_command(*wanted).encode())
                 sent = wanted
+            elif measuring != sent_measuring:
+                port.write(measure.encode())
+                sent_measuring = measuring
             for kind, sequence, payload in decoder.feed(port.read(max(1, port.in_waiting))):
                 self.capture.handle(kind, sequence, payload)
                 if not self.capture.connected:
@@ -119,6 +135,8 @@ class Board:
                     _, rssi, advert_kind, address_kind, address = header.unpack_from(payload)
                     self.bluetooth.advert(time.time(), rssi, advert_kind, address_kind, address,
                                           payload[header.size:])
+                elif kind == wiscope.SPECTRUM:
+                    self.spectrum.report(time.time(), *wiscope.spectrum_report(payload)[1:])
                 elif kind == wiscope.STATS:  # sent when the radio leaves a channel
                     if self.capture.channel:
                         # With "both", Bluetooth has the radio for half of the time.
@@ -126,7 +144,7 @@ class Board:
                         self.model.listened(time.time(), self.capture.channel,
                                             share * min(last_heard - last_stats, 1))
                     last_stats = last_heard
-        port.write(b"text\n")
+        port.write(b"spectrum off\ntext\n" if sent_measuring else b"text\n")
 
 
 def _read_radiotap(record):
@@ -181,22 +199,72 @@ def read_ble_pcap(path):
                    record[report.size:-1])
 
 
-def is_ble_pcap(path):
+def read_spectrum(path):
+    """Yields (time in s, sweeps, busy) from a spectrum file."""
     with open(path, "rb") as file:
-        return file.read(24) == wiscope.ble_pcap_header()
+        if file.readline() != wiscope.spectrum_header():
+            raise SystemExit(f"{path} was not written by WiScope.")
+        for line in file:
+            try:
+                when, *numbers = line.decode().split(",")
+                when = datetime.datetime.strptime(when + "+0000", "%Y-%m-%d %H:%M:%S.%f%z")
+                sweeps, *busy = map(int, numbers)
+            except ValueError:
+                return
+            if (not line.endswith(b"\n") or len(busy) != len(wiscope.SPECTRUM_MHZ) or
+                    not 0 <= min(busy) <= max(busy) <= sweeps or not sweeps):
+                return  # the capture was cut off here
+            yield when.timestamp(), sweeps, busy
+
+
+def _begins_with(path, header):
+    with open(path, "rb") as file:
+        return file.read(len(header)) == header
+
+
+def is_ble_pcap(path):
+    return _begins_with(path, wiscope.ble_pcap_header())
+
+
+def is_spectrum(path):
+    return _begins_with(path, wiscope.spectrum_header())
+
+
+def during(records, others):
+    """The records, and in between the others that belong to the same time. What was measured
+    before the first record or after the last one is left out: the files can be of different
+    captures, days apart."""
+    other = next(others, None)
+    started = False
+    for record in records:
+        while other and other[0] <= record[0]:
+            if started:
+                yield other
+            other = next(others, None)
+        started = True
+        yield record
 
 
 class Replay:
-    """Plays a saved capture at its original speed."""
+    """Plays a saved capture at its original speed, with the spectrum that was saved next to it."""
 
     can_tune = False
     locked = None
+    measuring = False  # until the first measurement
 
     def __init__(self, model, capture, path, bluetooth=None):
         self.model = model
         self.bluetooth = bluetooth or BleModel()
-        self.listen = "ble" if is_ble_pcap(path) else "wifi"  # one file holds one of them
+        self.spectrum = SpectrumModel()
         self.capture = capture
+        self._previous = None
+        if is_spectrum(path):
+            self.listen, self._spectrum_path = None, path
+        else:
+            self.listen = "ble" if is_ble_pcap(path) else "wifi"  # one file holds one of them
+            beside = wiscope.spectrum_path(path)
+            found = os.path.isfile(beside) and is_spectrum(beside)
+            self._spectrum_path = beside if found else None
         self.state, self.message = "replay", f"Playing {os.path.basename(path)}"
         self._path = path
         self._stop = threading.Event()
@@ -212,13 +280,23 @@ class Replay:
     def _run(self):
         if self.listen == "ble":
             self.bluetooth.prepare()
-            for _, *advert in self._in_time(read_ble_pcap(self._path)):
-                self.bluetooth.advert(time.time(), *advert)
-                self.capture.adverts += 1
-        else:
-            self._play_wifi()
+        for when, play, values in self._in_time(self._records()):
+            play(when, *values)
         if not self._stop.is_set():
             self.state, self.message = "ended", "The capture has ended"
+
+    def _records(self):
+        """(time in s, the function that plays it, what is in it)"""
+        def read(reader, path, play):
+            return ((when, play, values) for when, *values in reader(path))
+        rows = iter(())
+        if self._spectrum_path:
+            rows = read(read_spectrum, self._spectrum_path, self._play_spectrum)
+        if self.listen is None:
+            return rows
+        if self.listen == "ble":
+            return during(read(read_ble_pcap, self._path, self._play_advert), rows)
+        return during(read(read_pcap, self._path, self._play_frame), rows)
 
     def _in_time(self, records):
         """Passes each record on when its time has come."""
@@ -231,18 +309,24 @@ class Replay:
                 return
             yield record
 
-    def _play_wifi(self):
-        previous = None
-        for when, rssi, channel, frame, device_us, rate, flags in self._in_time(
-                read_pcap(self._path)):
-            previous = when if previous is None else previous
-            # The file does not say where the radio was between two frames, so this is close,
-            # not exact: count the pause for the channel of the later frame.
-            self.model.listened(time.time(), channel, min(max(when - previous, 0), 0.3))
-            self.model.frame(time.time(), rssi, channel, frame, device_us, rate, flags)
-            self.capture.frames += 1
-            self.capture.channel = channel
-            previous = when
+    def _play_frame(self, when, rssi, channel, frame, device_us, rate, flags):
+        # The file does not say where the radio was between two frames, so this is close,
+        # not exact: count the pause for the channel of the later frame.
+        pause = 0 if self._previous is None else when - self._previous
+        self.model.listened(time.time(), channel, min(max(pause, 0), 0.3))
+        self.model.frame(time.time(), rssi, channel, frame, device_us, rate, flags)
+        self.capture.frames += 1
+        self.capture.channel = channel
+        self._previous = when
+
+    def _play_advert(self, when, *advert):
+        self.bluetooth.advert(time.time(), *advert)
+        self.capture.adverts += 1
+
+    def _play_spectrum(self, when, sweeps, busy):
+        self.spectrum.report(time.time(), sweeps, busy)
+        self.capture.measurements += 1
+        self.measuring = True
 
 
 def state(source, model, seconds):
@@ -251,8 +335,10 @@ def state(source, model, seconds):
     result.update({
         "status": {"state": source.state, "message": source.message},
         "bluetooth": source.bluetooth.snapshot(time.time(), seconds),
+        "spectrum": source.spectrum.snapshot(time.time(), seconds),
         "tuning": {"channel": capture.channel, "locked": source.locked,
-                   "available": source.can_tune, "listen": source.listen},
+                   "available": source.can_tune, "listen": source.listen,
+                   "spectrum": source.measuring},
         "totals": {"frames": capture.frames, "adverts": capture.adverts,
                    "lost_on_board": capture.board_dropped,
                    "lost_on_usb": capture.lost},
@@ -318,7 +404,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         """POST /api/channel {"channel": 6}, or null to go through all channels.
-        POST /api/listen {"listen": "wifi"}, "ble" or "both"."""
+        POST /api/listen {"listen": "wifi"}, "ble" or "both".
+        POST /api/spectrum {"spectrum": true}, or false."""
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
@@ -332,24 +419,29 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(415, {"error": "send application/json"})
             return
         path = urlsplit(self.path).path
-        if path not in ("/api/channel", "/api/listen"):
+        if path not in ("/api/channel", "/api/listen", "/api/spectrum"):
             self._reply(404, {"error": "not found"})
             return
         try:
             wanted = json.loads(body)[path.rpartition("/")[2]]
         except (ValueError, KeyError, TypeError):
-            wanted = 0
+            wanted = 0  # right for none of them
         source = self.server.source
         if path == "/api/listen" and wanted not in wiscope.LISTEN:
             self._reply(400, {"error": f"listen must be one of {wiscope.LISTEN}"})
         elif path == "/api/channel" and wanted is not None and (
                 type(wanted) is not int or wanted not in CHANNELS):
             self._reply(400, {"error": "channel must be 1-13 or null"})
+        elif path == "/api/spectrum" and type(wanted) is not bool:
+            self._reply(400, {"error": "spectrum must be true or false"})
         elif not source.can_tune:
             self._reply(409, {"error": "a replay cannot change what the radio does"})
         elif path == "/api/listen":
             source.listen_to(wanted)
             self._reply(200, {"listen": wanted})
+        elif path == "/api/spectrum":
+            source.measure(wanted)
+            self._reply(200, {"spectrum": wanted})
         else:
             source.tune(wanted)
             self._reply(200, {"locked": wanted})
@@ -392,11 +484,15 @@ def main():
     parser.add_argument("--listen", choices=wiscope.LISTEN, default="wifi",
                         help="what to listen to at first (default: wifi). With both, each has "
                              "the radio for half of the time")
+    parser.add_argument("--spectrum", action="store_true", help="also measure how busy the band "
+                        "is, with an nRF24L01+ module on the board")
     parser.add_argument("-o", "--output", help="also save everything to this .pcap file. "
-                        "Bluetooth goes to the same name with -ble at the end")
+                        "Bluetooth goes to the same name with -ble at the end, and the spectrum "
+                        "to -spectrum.csv")
     parser.add_argument("--wireshark", action="store_true", help="also show it live, with a "
                         "window each for Wi-Fi and Bluetooth")
-    parser.add_argument("--replay", metavar="FILE", help="play a .pcap that WiScope saved")
+    parser.add_argument("--replay", metavar="FILE", help="play a file that WiScope saved. The "
+                        "spectrum that was saved next to it plays too")
     parser.add_argument("--http-port", type=int, default=8088, help="default: 8088")
     parser.add_argument("--no-browser", action="store_true", help="do not open the page")
     args = parser.parse_args()
@@ -407,18 +503,20 @@ def main():
     bluetooth = BleModel(makers, BluetoothNames())
     viewer = wiscope.find_wireshark() if args.wireshark else None
     if args.replay:
-        if args.output or args.port or args.channel or args.wireshark or args.listen != "wifi":
-            parser.error("--replay does not go with --port, --channel, --listen, --output or "
-                         "--wireshark")
+        if (args.output or args.port or args.channel or args.wireshark or args.spectrum or
+                args.listen != "wifi"):
+            parser.error("--replay does not go with --port, --channel, --listen, --spectrum, "
+                         "--output or --wireshark")
         if not os.path.isfile(args.replay):
             raise SystemExit(f"{args.replay} does not exist.")
-        if not is_ble_pcap(args.replay):
+        if not is_ble_pcap(args.replay) and not is_spectrum(args.replay):
             next(read_pcap(args.replay), None)  # complain now if it is not ours
         source = Replay(model, wiscope.Capture(), args.replay, bluetooth)
     else:
         open_port = serial_opener(args.port)
         capture = wiscope.Capture(*wiscope.outputs(args.output, viewer))
-        source = Board(model, capture, open_port, args.channel, bluetooth, args.listen)
+        source = Board(model, capture, open_port, args.channel, bluetooth, args.listen,
+                       args.spectrum)
 
     try:
         server = Server(args.http_port, source)

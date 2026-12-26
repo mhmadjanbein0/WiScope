@@ -358,6 +358,9 @@ class FakePort:
             self.out += hello(0) + frame_packet(1, data=beacon(element(0, b"Lab"))) + stats
             if b"ble" in data:
                 self.out += packet(wiscope.ADVERT, 3, ADVERT)
+        if b"spectrum on" in data:
+            self.out += packet(wiscope.SPECTRUM, 3, wiscope.SPECTRUM_HEADER.pack(0, 50) +
+                               struct.pack("<84H", 0, 25, 50, *[0] * 81))
 
     def read(self, size):
         if not self.out:
@@ -388,7 +391,7 @@ class BoardTest(unittest.TestCase):
         try:
             wait_for(lambda: board.message == "no board")
             wait_for(lambda: board.state == "live" and board.capture.channel == 6)
-            self.assertEqual(written[0], b"channel 6\nstream\n")
+            self.assertEqual(written[0], b"channel 6\nspectrum off\nstream\n")
             self.assertEqual(board.model.snapshot(time.time(), 60)["networks"][0]["ssid"], "Lab")
             board.tune(None)
             wait_for(lambda: written[-1] == b"hop\n")
@@ -412,11 +415,30 @@ class BoardTest(unittest.TestCase):
             wait_for(lambda: written[-1] == b"hop\n")
         finally:
             board.stop()
-        self.assertEqual(written[0], b"channel 6\nble\nstream\n")
+        self.assertEqual(written[0], b"channel 6\nble\nspectrum off\nstream\n")
         now = dashboard.state(board, board.model, 60)
         device = now["bluetooth"]["devices"][0]
         self.assertEqual((device["name"], device["address"]), ("WiScope", "c0:01:02:03:04:05"))
         self.assertEqual((now["totals"]["adverts"], now["tuning"]["listen"]), (1, "wifi"))
+
+
+    def test_measures_the_spectrum(self):
+        written = []
+        board = dashboard.Board(airmodel.Model(), wiscope.Capture(), lambda: FakePort(written),
+                                measuring=True)
+        busy = lambda: dashboard.state(board, board.model, 60)["spectrum"]["busy"]
+        board.start()
+        try:
+            wait_for(busy)
+            self.assertEqual(written[0], b"hop\nspectrum on\nstream\n")
+            self.assertEqual((busy()[:4], len(busy())), ([0, 50, 100, 0], 84))
+            board.measure(False)  # must not touch the other radio
+            wait_for(lambda: written[-1] == b"spectrum off\n")
+            board.measure(True)
+            wait_for(lambda: written[-1] == b"spectrum on\n")
+        finally:
+            board.stop()
+        self.assertEqual(written[-1], b"spectrum off\ntext\n")
 
 
 class ReplayTest(unittest.TestCase):
@@ -475,6 +497,70 @@ class ReplayTest(unittest.TestCase):
             now = dashboard.state(replay, replay.model, 60)
             self.assertEqual((now["totals"]["frames"], now["tuning"]["listen"]), (2, "wifi"))
             self.assertEqual(now["networks"][0]["ssid"], "Lab")
+
+
+    def write_spectrum(self, folder, *seconds, name="a-spectrum.csv", end=b""):
+        path = os.path.join(folder, name)
+        with open(path, "wb") as file:
+            file.write(wiscope.spectrum_header())
+            for second in seconds:
+                file.write(wiscope.spectrum_row(round(second * 1e6), 50, [0, 25] + [0] * 82))
+            file.write(end)
+        return path
+
+    def test_spectrum_file(self):
+        good = (50, [0, 25] + [0] * 82)
+        row = wiscope.spectrum_row(8_000_000, *good)
+        with tempfile.TemporaryDirectory() as folder:
+            for end in (b"", row[:-1], row[:-9], row.replace(b"50", b"0", 1), row.replace(b"25", b"51"),
+                        row.replace(b"25", b"-1"), row.replace(b"1970", b"yes"), b"\xff\n", b"\n"):
+                path = self.write_spectrum(folder, 5.25, 1_700_000_000.123, end=end)
+                self.assertEqual(list(dashboard.read_spectrum(path)),
+                                 [(5.25, *good), (1_700_000_000.123, *good)], end)
+            with open(path, "wb") as file:
+                file.write(b"time,something else\n")
+            with self.assertRaises(SystemExit):
+                list(dashboard.read_spectrum(path))
+
+    def test_plays_a_spectrum_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            replay = dashboard.Replay(airmodel.Model(), wiscope.Capture(),
+                                      self.write_spectrum(folder, 5, 5.2))
+            replay.start()
+            wait_for(lambda: replay.state == "ended")
+        now = dashboard.state(replay, replay.model, 60)
+        self.assertEqual((now["tuning"]["listen"], now["tuning"]["spectrum"]), (None, True))
+        self.assertEqual((now["spectrum"]["busy"][:3], replay.capture.measurements), ([0, 50, 0], 2))
+
+    def test_plays_the_spectrum_with_the_capture_it_belongs_to(self):
+        frame = lambda when: wiscope.pcap_record(round(when * 1e6), 1, -42, 6, beacon())
+        advert = lambda when: wiscope.ble_pcap_record(round(when * 1e6), -70, 3, 1, AP, b"")
+        for name, start, record, count in (("a.pcap", wiscope.pcap_header(), frame, "frames"),
+                                           ("a-ble.pcap", wiscope.ble_pcap_header(), advert, "adverts")):
+            # The second one is from the day before, and the third one from the day after.
+            for times, played in (((4.9, 5.1, 5.2, 9), 2), ((-86400, -86399), 0), ((86400,), 0)):
+                with tempfile.TemporaryDirectory() as folder:
+                    path = os.path.join(folder, name)
+                    with open(path, "wb") as file:
+                        file.write(start + record(100_005) + record(100_005.3))
+                    self.write_spectrum(folder, *(100_000 + time for time in times))
+                    replay = dashboard.Replay(airmodel.Model(), wiscope.Capture(), path)
+                    replay.start()
+                    wait_for(lambda: replay.state == "ended")
+                self.assertEqual((getattr(replay.capture, count), replay.capture.measurements,
+                                  replay.measuring), (2, played, played > 0))
+
+    def test_ignores_a_strange_file_next_to_the_capture(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.pcap")
+            with open(path, "wb") as file:
+                file.write(wiscope.pcap_header() + wiscope.pcap_record(5_000_000, 1, -42, 6, beacon()))
+            with open(os.path.join(folder, "a-spectrum.csv"), "wb") as file:
+                file.write(b"my own notes")
+            replay = dashboard.Replay(airmodel.Model(), wiscope.Capture(), path)
+            replay.start()
+            wait_for(lambda: replay.state == "ended")
+        self.assertEqual((replay.capture.frames, replay.measuring), (1, False))
 
 
 class ServerTest(unittest.TestCase):
@@ -537,8 +623,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/api/other", '{"other": 1}', kind)[0], 404)
         self.assertEqual(self.source.listen, "ble")
         self.source.can_tune = False  # like a replay
-        for path, body in (("listen", '{"listen": "wifi"}'), ("channel", '{"channel": 1}')):
+        for path, body in (("listen", '{"listen": "wifi"}'), ("channel", '{"channel": 1}'),
+                           ("spectrum", '{"spectrum": true}')):
             self.assertEqual(self.ask("POST", f"/api/{path}", body, kind)[0], 409)
+
+    def test_switching_the_spectrum(self):
+        kind = {"Content-Type": "application/json"}
+        for wanted in (True, False, True):
+            status, body = self.ask("POST", "/api/spectrum", json.dumps({"spectrum": wanted}), kind)
+            self.assertEqual((status, json.loads(body)), (200, {"spectrum": wanted}))
+            now = json.loads(self.ask("GET", "/api/state?seconds=60")[1])
+            self.assertEqual(now["tuning"]["spectrum"], wanted)
+        for body in ('{"spectrum": 1}', '{"spectrum": "on"}', '{"spectrum": null}', "{}", "x"):
+            self.assertEqual(self.ask("POST", "/api/spectrum", body, kind)[0], 400, body)
+        self.assertTrue(self.source.measuring)
 
     def test_other_web_sites_are_refused(self):
         self.assertEqual(self.ask("GET", "/api/state", headers={"Host": "evil.example"})[0], 403)
