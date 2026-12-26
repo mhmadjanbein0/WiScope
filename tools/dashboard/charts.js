@@ -1,6 +1,7 @@
 // The charts and names that the dashboard and the report share.
-// The page defines `state` (what the program answered), `selected` (a BSSID or null) and
-// select(bssid). Network names come from strangers' radios, so they are only ever set as text,
+// The page defines `state` (what the program answered), `selected` (a BSSID or null),
+// select(bssid), and for SignalChart `selectedBle` (a device number or null) and
+// selectBle(number). Network names come from strangers' radios, so they are only ever set as text,
 // never as HTML.
 "use strict";
 
@@ -11,6 +12,7 @@ const FULL_FRAME_BYTES = 1500;
 const ROW_HEIGHT = 24;
 const LEVELS = [["Up to 10 per second", 0, 0.25], ["Up to 100", 10, 0.5], ["More than 100", 100, 1]];
 const FEW_FRAMES = 50; // below this, a percentage says nothing
+const MOST_LINES = 20; // more lines than this cannot be told apart
 const FRESH_SECONDS = 30; // older networks leave the map and are dimmed in the table
 
 const $ = (id) => document.getElementById(id);
@@ -24,6 +26,12 @@ function deviceName(device) {
   const end = device.mac.slice(-5);
   if (device.randomized) return `Private address (${end})`;
   return device.maker ? `${device.maker} (${end})` : device.mac;
+}
+
+function bleName(device) {
+  if (state.hidden) return device.address; // "Bluetooth device 3"
+  if (device.name) return device.name;
+  return `${device.company ?? "No name"} (${device.address.slice(-5)})`;
 }
 
 function size(bytes) {
@@ -117,7 +125,7 @@ class Chart {
   }
 
   draw() {
-    if (!state) return;
+    if (!state || !this.box.clientWidth) return; // hidden: it is drawn when it appears
     this.width = this.box.clientWidth;
     this.height = this.box.clientHeight;
     this.right = this.width - this.margin.right;
@@ -415,6 +423,112 @@ class DeviceChart extends Chart {
     const when = column === last ? "now" : ago((last - column) * step);
     showTooltip(this.box, this.margin.left + column * this.cell, this.margin.top + (this.devices.indexOf(device) + 1) * ROW_HEIGHT, deviceName(device),
       [rate === null ? ["No capture", when] : [number(rate), `data frames/s, ${when}`]]);
+  }
+}
+
+// One line per Bluetooth device. There can be dozens, so colour does not tell them apart: one
+// device stands out, and the others are the background to compare it with.
+class SignalChart extends Chart {
+  constructor() {
+    super("signals", { left: 62, right: 14, top: 10, bottom: 26 });
+    this.devices = [];
+    this.usual = null; // the device that stands out while none is chosen
+    this.box.addEventListener("click", () => {
+      if (this.active !== null) this.choose();
+    });
+    this.box.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && this.active !== null) this.choose();
+      const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+      if (!step || !this.count()) return;
+      event.preventDefault();
+      const next = (this.active ?? this.points() - 1 - (step > 0 ? this.points() : 0)) + step * this.points();
+      if (next >= 0 && next < this.count()) this.point(next);
+    });
+  }
+
+  choose() {
+    const device = this.devices[Math.floor(this.active / this.points())];
+    selectBle(device.number === selectedBle ? null : device.number);
+  }
+
+  points() { return this.devices[0]?.signal.length ?? 0; }
+  count() { return this.devices.length * this.points(); }
+  x(column) { return this.margin.left + (column / (this.points() - 1)) * (this.right - this.margin.left); }
+  y(dbm) {
+    return this.bottom - ((Math.max(-100, dbm) + 100) / (this.top + 100)) * (this.bottom - this.margin.top);
+  }
+
+  // The line that is closest at this moment.
+  at(x, y) {
+    if (!this.count()) return null;
+    const share = (x - this.margin.left) / (this.right - this.margin.left);
+    const column = Math.min(this.points() - 1, Math.max(0, Math.round(share * (this.points() - 1))));
+    let best = null, distance = Infinity;
+    this.devices.forEach((device, row) => {
+      if (device.signal[column] === null) return;
+      const away = Math.abs(this.y(device.signal[column]) - y);
+      if (away < distance) { best = row * this.points() + column; distance = away; }
+    });
+    return best;
+  }
+
+  draw() {
+    if (!state) return;
+    const column = this.active === null ? null : this.active % this.points();
+    const kept = this.active === null ? null : this.devices[Math.floor(this.active / this.points())].number;
+    const strongest = state.bluetooth.devices.filter((d) => d.rssi !== null).sort((a, b) => b.rssi - a.rssi);
+    this.devices = strongest.filter((d, i) => i < MOST_LINES || d.number === selectedBle);
+    if (kept !== null) {
+      const row = this.devices.findIndex((d) => d.number === kept);
+      this.active = row < 0 ? null : row * this.points() + column;
+      if (row < 0) $("tooltip").hidden = true;
+    }
+    if (!this.devices.some((d) => d.number === this.usual)) this.usual = this.devices[0]?.number ?? null;
+    this.box.hidden = $("signal-legend").hidden = this.devices.length === 0;
+    $("signals-empty").hidden = this.devices.length > 0;
+    super.draw();
+  }
+
+  render(root) {
+    const highest = Math.max(-80, ...this.devices.flatMap((d) => d.signal.filter((v) => v !== null)));
+    this.top = Math.min(0, Math.ceil((highest + 5) / 10) * 10);
+    for (let dbm = -100; dbm <= this.top; dbm += this.top > -50 ? 20 : 10) {
+      this.gridLine(root, this.y(dbm), `${dbm} dBm`, dbm === -100);
+    }
+    const last = this.points() - 1, step = state.bluetooth.step;
+    for (const [column, anchor] of [[0, "start"], [last, "end"]]) {
+      svg(root, "text", { x: this.x(column), y: this.bottom + 18, "text-anchor": anchor }, column ? "now" : ago(last * step));
+    }
+
+    const active = this.active === null ? null : this.devices[Math.floor(this.active / this.points())];
+    const chosen = active ?? this.devices.find((d) => d.number === selectedBle) ??
+      this.devices.find((d) => d.number === this.usual);
+    for (const device of [...this.devices].sort((a, b) => (a === chosen) - (b === chosen))) {
+      const stands = device === chosen, values = device.signal;
+      let path = "";
+      values.forEach((value, i) => {
+        if (value === null) return;
+        const starts = (values[i - 1] ?? null) === null;
+        path += `${starts ? "M" : "L"}${this.x(i)} ${this.y(value)}`;
+        // A moment on its own would be a line without length.
+        if (starts && (values[i + 1] ?? null) === null) path += "h0.01";
+      });
+      svg(root, "path", { d: path, fill: "none", stroke: color(stands ? "accent" : "ink-2"), "stroke-opacity": stands ? 1 : 0.6, "stroke-width": stands ? 2.5 : 1.5, "stroke-linejoin": "round", "stroke-linecap": "round" });
+    }
+    $("signal-who").textContent = bleName(chosen);
+    const others = state.bluetooth.devices.length - 1;
+    $("signal-others").hidden = others === 0;
+    $("signal-others").lastElementChild.textContent = this.devices.length <= others
+      ? `The ${this.devices.length - 1} strongest others` : others === 1 ? "The other device" : `The ${others} others`;
+
+    if (!active) return;
+    const column = this.active % this.points(), value = active.signal[column];
+    const when = column === last ? "now" : ago((last - column) * step);
+    if (value !== null) {
+      svg(root, "circle", { cx: this.x(column), cy: this.y(value), r: 4, fill: color("accent"), stroke: color("surface"), "stroke-width": 2 });
+    }
+    showTooltip(this.box, this.x(column), value === null ? this.margin.top + 24 : this.y(value), bleName(active),
+      [value === null ? ["Nothing heard", when] : [`${value} dBm`, when]]);
   }
 }
 

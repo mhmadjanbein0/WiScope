@@ -178,6 +178,11 @@ class BleModel:
         self._devices = {}  # (address, is it random?): _Device
         self._history = deque()
 
+    def prepare(self):
+        """Loading the names takes several seconds, so only do it for those who need them."""
+        if self._names is not None:
+            self._names.load()
+
     def advert(self, now, rssi, kind, kind_of_address, address, data):
         advert = parse(data)
         key = (address, bool(kind_of_address & 1))

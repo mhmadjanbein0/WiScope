@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 import airmodel
 import airtime
@@ -314,6 +315,24 @@ class MakersTest(unittest.TestCase):
                          [None, "Generic Watch", "Sports Watch", "Generic Watch", None])
         self.assertFalse(makers.BluetoothNames().available)
 
+    def test_bluetooth_names_are_loaded_once_and_only_if_needed(self):
+        class Names:
+            asked = 0
+
+            def load(self):
+                self.asked += 1
+        names = Names()
+        board = dashboard.Board(airmodel.Model(), wiscope.Capture(), None,
+                                bluetooth=dashboard.BleModel(names=names))
+        self.assertEqual(names.asked, 0)
+        board.listen_to("ble")
+        self.assertEqual(names.asked, 1)
+        with unittest.mock.patch.object(makers.threading, "Thread") as thread:
+            real = makers.BluetoothNames()
+            real.load()
+            real.load()
+        self.assertEqual(thread.call_count, 1)
+
 
 class FakePort:
     """Answers "stream" with a hello, one frame and a report, like the board."""
@@ -387,13 +406,17 @@ class BoardTest(unittest.TestCase):
             wait_for(lambda: dashboard.state(board, board.model, 60)["bluetooth"]["devices"])
             board.tune(None)  # must not end Bluetooth
             wait_for(lambda: written[-1] == b"hop\nble\n")
+            board.listen_to("both")
+            wait_for(lambda: written[-1] == b"hop\nboth\n")
+            board.listen_to("wifi")
+            wait_for(lambda: written[-1] == b"hop\n")
         finally:
             board.stop()
         self.assertEqual(written[0], b"channel 6\nble\nstream\n")
         now = dashboard.state(board, board.model, 60)
         device = now["bluetooth"]["devices"][0]
         self.assertEqual((device["name"], device["address"]), ("WiScope", "c0:01:02:03:04:05"))
-        self.assertEqual((now["totals"]["adverts"], now["tuning"]["listen"]), (1, "ble"))
+        self.assertEqual((now["totals"]["adverts"], now["tuning"]["listen"]), (1, "wifi"))
 
 
 class ReplayTest(unittest.TestCase):
@@ -459,6 +482,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.source.locked, 6)
         self.assertEqual(self.ask("POST", "/api/channel", '{"channel": null}', kind)[0], 200)
         self.assertIsNone(self.source.locked)
+
+    def test_choosing_what_to_listen_to(self):
+        kind = {"Content-Type": "application/json"}
+        self.assertEqual(self.ask("POST", "/api/channel", '{"channel": 6}', kind)[0], 200)
+        for wanted in ("ble", "both", "wifi", "ble"):
+            status, body = self.ask("POST", "/api/listen", json.dumps({"listen": wanted}), kind)
+            self.assertEqual((status, json.loads(body)), (200, {"listen": wanted}))
+            now = json.loads(self.ask("GET", "/api/state?seconds=60")[1])["tuning"]
+            self.assertEqual((now["listen"], now["locked"]), (wanted, 6))
+        for body in ('{"listen": "nfc"}', '{"listen": null}', '{"listen": []}', '{"channel": 6}', "x"):
+            self.assertEqual(self.ask("POST", "/api/listen", body, kind)[0], 400, body)
+        self.assertEqual(self.ask("POST", "/api/other", '{"other": 1}', kind)[0], 404)
+        self.assertEqual(self.source.listen, "ble")
+        self.source.can_tune = False  # like a replay
+        for path, body in (("listen", '{"listen": "wifi"}'), ("channel", '{"channel": 1}')):
+            self.assertEqual(self.ask("POST", f"/api/{path}", body, kind)[0], 409)
 
     def test_other_web_sites_are_refused(self):
         self.assertEqual(self.ask("GET", "/api/state", headers={"Host": "evil.example"})[0], 403)

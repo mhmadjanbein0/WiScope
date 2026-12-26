@@ -16,7 +16,13 @@
 
   <main>
     <div class="controls">
-      <label>Radio
+      <fieldset id="listen">
+        <legend>Listen to</legend>
+        <label><input type="radio" name="listen" value="wifi" checked><span>Wi-Fi</span></label>
+        <label><input type="radio" name="listen" value="ble"><span>Bluetooth</span></label>
+        <label><input type="radio" name="listen" value="both"><span>Both</span></label>
+      </fieldset>
+      <label class="wifi">Channel
         <select id="channel">
           <option value="">All channels, one after another</option>
         </select>
@@ -28,7 +34,7 @@
         <label><input type="radio" name="range" value="900"><span>15 min</span></label>
       </fieldset>
       <label><input type="checkbox" id="hide"> Hide names and addresses</label>
-      <button type="button" id="report">Make a report</button>
+      <button type="button" id="report" class="wifi">Make a report</button>
       <div id="selection" hidden>
         <strong dir="auto"></strong>
         <button type="button" id="stay"></button>
@@ -36,6 +42,9 @@
       </div>
     </div>
 
+    <p class="hint" id="both-hint" hidden>The board has one radio, so Wi-Fi and Bluetooth take turns. Each one is heard for about half of the time. <a href="#bluetooth">Go to Bluetooth</a></p>
+
+    <div class="wifi">
     <dl class="tiles">
       <div><dt>Networks</dt><dd id="t-networks">–</dd></div>
       <div><dt>Devices</dt><dd id="t-clients">–</dd></div>
@@ -121,6 +130,38 @@
       </div>
       <p class="empty">No devices heard yet. They appear when they send or receive data.</p>
     </section>
+    </div>
+
+    <div class="ble" id="bluetooth" hidden>
+    <dl class="tiles">
+      <div><dt>Bluetooth devices</dt><dd id="t-ble-devices">–</dd></div>
+      <div><dt>Advertisements per second</dt><dd id="t-ble-rate">–</dd></div>
+      <div><dt>Advertisements captured</dt><dd id="t-adverts">–</dd><dd class="note" id="t-ble-lost"></dd></div>
+    </dl>
+
+    <section class="card">
+      <h2>Signal of the Bluetooth devices</h2>
+      <p class="about">Each line is one device. A line that rises comes closer, or something moved out of the way. A gap means that nothing was heard. Choose a device by clicking its line, or its name in the table.</p>
+      <ul class="legend" id="signal-legend" hidden>
+        <li><span class="key line" style="background:var(--accent)"></span><span id="signal-who" dir="auto"></span></li>
+        <li id="signal-others"><span class="key line" style="background:var(--ink-2);opacity:0.6"></span><span></span></li>
+      </ul>
+      <div id="signals" class="chart" tabindex="0" role="img" aria-label="Signal strength of each Bluetooth device over time. The table below has the current values."></div>
+      <p class="empty" id="signals-empty">No Bluetooth devices heard in this time.</p>
+    </section>
+
+    <section class="card">
+      <h2>Bluetooth devices <span class="count" id="ble-count"></span></h2>
+      <p class="about">Devices send small advertisements so that others can find them. The board only listens and never asks for more, so many devices stay without a name. Phones and watches change their address every few minutes to avoid being followed, and then appear as a new device. So this list can be longer than the number of real devices.</p>
+      <div class="scroll">
+        <table id="ble-devices">
+          <thead><tr><th>Name</th><th>Signal</th><th>Company</th><th>Type</th><th>Also says</th><th>Address</th><th>Kind of address</th><th class="n">Heard</th><th class="n">Last heard</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty">No Bluetooth devices heard in this time.</p>
+    </section>
+    </div>
   </main>
 
   <div id="tooltip" hidden></div>

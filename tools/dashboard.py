@@ -3,7 +3,7 @@
 
     python tools/dashboard.py                       all channels
     python tools/dashboard.py --channel 6           stay on one channel
-    python tools/dashboard.py --listen ble          Bluetooth LE instead of Wi-Fi (JSON only so far)
+    python tools/dashboard.py --listen ble          start with Bluetooth LE instead of Wi-Fi
     python tools/dashboard.py -o captures/lab.pcap  also save every frame for Wireshark
     python tools/dashboard.py --wireshark           also show every frame live in Wireshark
     python tools/dashboard.py --replay lab.pcap     play a saved capture, no board needed
@@ -52,7 +52,7 @@ class Board:
     def __init__(self, model, capture, open_port, channel=None, bluetooth=None, listen="wifi"):
         self.model = model
         self.bluetooth = bluetooth or BleModel()
-        self.listen = listen
+        self.listen_to(listen)
         self.capture = capture
         self.locked = channel  # None: go through all channels
         self.state, self.message = "waiting", "Looking for the board"
@@ -69,6 +69,11 @@ class Board:
 
     def tune(self, channel):
         self.locked = channel
+
+    def listen_to(self, listen):
+        if listen != "wifi":
+            self.bluetooth.prepare()
+        self.listen = listen
 
     def _run(self):
         while not self._stop.is_set():
@@ -273,7 +278,8 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(404, {"error": "not found"})
 
     def do_POST(self):
-        """POST /api/channel {"channel": 6}, or null to go through all channels."""
+        """POST /api/channel {"channel": 6}, or null to go through all channels.
+        POST /api/listen {"listen": "wifi"}, "ble" or "both"."""
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
@@ -286,19 +292,28 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type") != "application/json":
             self._reply(415, {"error": "send application/json"})
             return
-        try:
-            channel = json.loads(body)["channel"]
-        except (ValueError, KeyError, TypeError):
-            channel = 0
-        if urlsplit(self.path).path != "/api/channel":
+        path = urlsplit(self.path).path
+        if path not in ("/api/channel", "/api/listen"):
             self._reply(404, {"error": "not found"})
-        elif channel is not None and (type(channel) is not int or channel not in CHANNELS):
+            return
+        try:
+            wanted = json.loads(body)[path.rpartition("/")[2]]
+        except (ValueError, KeyError, TypeError):
+            wanted = 0
+        source = self.server.source
+        if path == "/api/listen" and wanted not in LISTEN:
+            self._reply(400, {"error": f"listen must be one of {LISTEN}"})
+        elif path == "/api/channel" and wanted is not None and (
+                type(wanted) is not int or wanted not in CHANNELS):
             self._reply(400, {"error": "channel must be 1-13 or null"})
-        elif not self.server.source.can_tune:
-            self._reply(409, {"error": "a replay cannot change channel"})
+        elif not source.can_tune:
+            self._reply(409, {"error": "a replay cannot change what the radio does"})
+        elif path == "/api/listen":
+            source.listen_to(wanted)
+            self._reply(200, {"listen": wanted})
         else:
-            self.server.source.tune(channel)
-            self._reply(200, {"locked": channel})
+            source.tune(wanted)
+            self._reply(200, {"locked": wanted})
 
     def log_message(self, *args):
         pass  # one request per second would fill the terminal
@@ -336,8 +351,8 @@ def main():
     parser.add_argument("--channel", type=int, choices=CHANNELS, metavar="1-13",
                         help="stay on one channel (default: go through all of them)")
     parser.add_argument("--listen", choices=LISTEN, default="wifi",
-                        help="what to listen to (default: wifi). With both, each has the radio "
-                             "for half of the time")
+                        help="what to listen to at first (default: wifi). With both, each has "
+                             "the radio for half of the time")
     parser.add_argument("-o", "--output", help="also save every frame to this .pcap file")
     parser.add_argument("--wireshark", action="store_true", help="also show frames live")
     parser.add_argument("--replay", metavar="FILE", help="play a .pcap that WiScope saved")
@@ -347,9 +362,6 @@ def main():
 
     makers = Makers()
     makers.load()
-    names = BluetoothNames()
-    if args.listen != "wifi":
-        names.load()
     model = Model(makers)
     file = None
     viewer = wiscope.find_wireshark() if args.wireshark else None
@@ -367,7 +379,7 @@ def main():
             os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
             file = open(args.output, "wb")
         source = Board(model, wiscope.Capture(file), open_port, args.channel,
-                       BleModel(makers, names), args.listen)
+                       BleModel(makers, BluetoothNames()), args.listen)
 
     try:
         server = Server(args.http_port, source)

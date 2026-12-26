@@ -4,10 +4,11 @@
 
 let state = null;
 let selected = null; // BSSID
+let selectedBle = null; // number of a Bluetooth device
 let seconds = 60;
 let hide = false; // names and addresses
 let chosenAttempt = null; // null: always show the newest handshake
-let tuningUntil = 0; // after a choice, ignore older answers about the channel
+let tuningUntil = 0; // after a choice, ignore older answers about the radio
 
 // ---- Usage ----
 
@@ -227,13 +228,95 @@ function drawTables() {
       c.busy === null ? "–" : `${c.busy}%`, `${c.listened} s`]));
 }
 
+// ---- Bluetooth ----
+
+const ADDRESS_KINDS = {
+  public: ["Fixed", "Given by the maker, and never changes"],
+  static: ["Random, stays", "Made up by the device, and kept at least until it restarts"],
+  resolvable: ["Private, changes", "Changes every few minutes. Only devices it was paired with recognize it"],
+  "non-resolvable": ["Private, changes", "Made up, and tells nobody who it is"],
+};
+
+// What a device says besides its name, company and type.
+function alsoSays(device) {
+  const beacon = device.beacon ?? {};
+  const parts = [device.format];
+  if (beacon.url) parts.push(beacon.url);
+  if (beacon.uuid) parts.push(`${beacon.uuid}, ${beacon.major}/${beacon.minor}`);
+  if (beacon.namespace) parts.push(`${beacon.namespace}/${beacon.instance}`);
+  if (beacon.battery_mv) parts.push(`battery ${(beacon.battery_mv / 1000).toFixed(2)} V`);
+  if ((beacon.temperature_c ?? null) !== null) parts.push(`${beacon.temperature_c} °C`);
+  for (const service of device.services) {
+    // These two are the format itself, so they would say the same thing twice.
+    if (device.format && ["feaa", "fe2c"].includes(service.uuid)) continue;
+    parts.push(service.name ?? `service ${service.uuid}`);
+  }
+  return parts.filter(Boolean).join(", ") || "–";
+}
+
+function drawBluetooth() {
+  const { devices, rate } = state.bluetooth;
+  if (!devices.some((d) => d.number === selectedBle)) selectedBle = null;
+  setText($("t-ble-devices"), devices.length);
+  setText($("t-ble-rate"), number(Math.round(rate)));
+  setText($("t-adverts"), number(state.totals.adverts));
+  setText($("t-ble-lost"), lostText());
+  setText($("ble-count"), devices.length || "");
+  const rows = devices.map((d) => ({ ...d, id: String(d.number) })).sort(byStrength("id"));
+  fillTable($("ble-devices"), rows, "id", (d) => {
+    const row = makeRow(["", "", "", "", "says", "mac", "", "n", "n"]);
+    row.cells[0].append(el("button", { type: "button", dir: "auto" }));
+    signalCell(row.cells[1]);
+    row.addEventListener("click", () => selectBle(selectedBle === d.number ? null : d.number));
+    return row;
+  }, (row, d) => {
+    const name = row.cells[0].firstChild;
+    // The company and the address have columns of their own.
+    setText(name, state.hidden ? bleName(d) : d.name ?? "No name");
+    name.title = bleName(d);
+    name.setAttribute("aria-pressed", d.number === selectedBle);
+    name.classList.toggle("unnamed", d.name === null && !state.hidden);
+    updateSignal(row.cells[1], d.rssi);
+    setText(row.cells[2], d.company ?? (d.company_id === null ? "–" : `Number ${d.company_id}`));
+    setText(row.cells[3], d.type ?? "–");
+    setText(row.cells[4], alsoSays(d));
+    row.cells[4].title = alsoSays(d);
+    setText(row.cells[5], d.address);
+    const [kind, meaning] = ADDRESS_KINDS[d.address_type] ?? ["Unknown", ""];
+    setText(row.cells[6], kind);
+    row.cells[6].title = meaning;
+    setText(row.cells[7], number(d.adverts));
+    setText(row.cells[8], d.age < 5 ? "now" : ago(d.age));
+    row.classList.toggle("selected", d.number === selectedBle);
+    row.classList.toggle("old", d.age > FRESH_SECONDS);
+  });
+  $("ble-devices").closest(".card").querySelector(".empty").hidden = devices.length > 0;
+}
+
+function selectBle(number) {
+  selectedBle = number;
+  draw();
+}
+
 // ---- Page ----
 
-const charts = [new MapChart(), new TimelineChart(), new ActivityChart(), new BusyChart(), new DeviceChart()];
+const charts = [new MapChart(), new TimelineChart(), new ActivityChart(), new BusyChart(), new DeviceChart(), new SignalChart()];
+
+function lostText() {
+  const lost = state.totals.lost_on_board + state.totals.lost_on_usb;
+  return lost ? `${number(lost)} lost on the way` : "none lost";
+}
+
+function showParts(listen) {
+  for (const part of document.querySelectorAll(".wifi")) part.hidden = listen === "ble";
+  for (const part of document.querySelectorAll(".ble")) part.hidden = listen === "wifi";
+  $("both-hint").hidden = listen !== "both";
+}
 
 function draw() {
   const { status, tuning, totals } = state;
-  const place = tuning.locked ? `staying on channel ${tuning.locked}` : `on channel ${tuning.channel ?? "–"}`;
+  const channelText = tuning.locked ? `staying on channel ${tuning.locked}` : `on channel ${tuning.channel ?? "–"}`;
+  const place = { wifi: channelText, ble: "listening to Bluetooth", both: `Bluetooth and Wi-Fi ${channelText}` }[tuning.listen];
   setStatus(status.state, status.state === "live" ? `Board connected, ${place}` : status.message);
 
   const fresh = state.networks.filter((n) => n.age <= FRESH_SECONDS).length;
@@ -242,16 +325,18 @@ function draw() {
   setText($("t-rate"), number(Math.round(state.rate)));
   setText($("t-handshakes"), state.handshakes.complete);
   setText($("t-frames"), number(totals.frames));
-  const lost = totals.lost_on_board + totals.lost_on_usb;
-  setText($("t-lost"), lost ? `${number(lost)} lost on the way` : "none lost");
+  setText($("t-lost"), lostText());
 
   const channel = $("channel");
   channel.disabled = !tuning.available;
   if (Date.now() > tuningUntil && document.activeElement !== channel) channel.value = tuning.locked ?? "";
+  $("listen").disabled = !tuning.available;
+  if (Date.now() > tuningUntil) document.querySelector(`#listen [value=${tuning.listen}]`).checked = true;
+  showParts(tuning.listen);
 
   const network = state.networks.find((n) => n.bssid === selected);
   if (!network) selected = null;
-  $("selection").hidden = !network;
+  $("selection").hidden = !network || tuning.listen === "ble";
   if (network) {
     setText($("selection").firstElementChild, nameOf(network));
     setText($("stay"), `Stay on channel ${network.channel}`);
@@ -260,6 +345,7 @@ function draw() {
   drawTables();
   drawUsage();
   drawHandshake();
+  drawBluetooth();
   for (const chart of charts) chart.draw();
 }
 
@@ -273,14 +359,18 @@ function select(bssid) {
   draw();
 }
 
-async function tune(channel) {
-  tuningUntil = Date.now() + 1500;
+function tune(channel) {
   $("channel").value = channel ?? "";
+  return setRadio("channel", channel);
+}
+
+async function setRadio(what, value) { // what: "channel" or "listen"
+  tuningUntil = Date.now() + 1500;
   try {
-    await fetch("/api/channel", {
+    await fetch(`/api/${what}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ channel }),
+      body: JSON.stringify({ [what]: value }),
     });
   } catch { /* the next refresh shows that the program is gone */ }
   refresh();
@@ -309,6 +399,7 @@ async function refresh() {
 for (let c = 1; c <= 13; c++) $("channel").append(el("option", { value: c }, `Stay on channel ${c}`));
 fillLegends();
 $("channel").addEventListener("change", (event) => tune(event.target.value ? Number(event.target.value) : null));
+$("listen").addEventListener("change", (event) => setRadio("listen", event.target.value));
 $("range").addEventListener("change", (event) => { seconds = Number(event.target.value); refresh(); });
 $("hide").addEventListener("change", (event) => { hide = event.target.checked; refresh(); });
 $("report").addEventListener("click", () => {

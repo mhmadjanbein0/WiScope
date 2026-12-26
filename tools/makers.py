@@ -112,10 +112,13 @@ def parse_values(lines):
 class BluetoothNames:
     def __init__(self, tables=None):
         self._tables = tables or parse_values([])
-        self.available = tables is not None
+        self.available = self._asked = tables is not None
 
     def load(self):
-        """In the background, like Makers."""
+        """In the background, like Makers. Only the first call does anything."""
+        if self._asked:
+            return
+        self._asked = True
         threading.Thread(target=self._load, daemon=True).start()
 
     def _load(self):
