@@ -1,6 +1,6 @@
 # How Wi-Fi works
 
-*Part 1 of 4 · [Promiscuous mode →](promiscuous-mode.md)*
+*Part 1 of 5 · [Promiscuous mode →](promiscuous-mode.md)*
 
 Wi-Fi is radio. Everything a phone or router sends goes out in all directions, and every radio nearby can hear it. The privacy comes from encryption, not from the air. This page explains what is being sent, which is all you need to understand what WiScope shows.
 

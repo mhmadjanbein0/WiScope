@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 import airmodel
 import airtime
@@ -14,7 +15,7 @@ import dashboard
 import handshake
 import makers
 import wiscope
-from test_wiscope import frame as frame_packet, hello, packet
+from test_wiscope import ADVERT, frame as frame_packet, hello, packet
 
 AP = bytes.fromhex("02aaaaaaaa01")
 PHONE = bytes.fromhex("02bbbbbbbb02")
@@ -299,6 +300,39 @@ class MakersTest(unittest.TestCase):
         self.assertIsNone(known.name(bytes.fromhex("001bc6000000")))
         self.assertIsNone(known.name(AP))  # made up by software
 
+    def test_bluetooth_names(self):
+        names = makers.BluetoothNames(makers.parse_values([
+            "V\tbtcommon.eir_ad.entry.company_id\t76\tApple, Inc.",
+            "V\tbtcommon.eir_ad.entry.uuid_16\t0x180f\tBattery Service",
+            "V\tbtcommon.eir_ad.entry.appearance\t0\tUnknown",
+            "V\tbtcommon.eir_ad.entry.appearance\t192\tGeneric Watch",
+            "V\tbtcommon.eir_ad.entry.appearance\t193\tSports Watch",
+            "V\tbthci_cmd.company_id\t77\tWrong table", "R\tbtcommon\t1", "", "V\ta\tb\tc",
+            "V\tbtcommon.eir_ad.entry.company_id\tx\tNot a number"]))
+        self.assertEqual((names.company(76), names.company(77)), ("Apple, Inc.", None))
+        self.assertEqual(names.service(0x180F), "Battery Service")
+        self.assertEqual([names.appearance(n) for n in (0, 192, 193, 199, 5000)],
+                         [None, "Generic Watch", "Sports Watch", "Generic Watch", None])
+        self.assertFalse(makers.BluetoothNames().available)
+
+    def test_bluetooth_names_are_loaded_once_and_only_if_needed(self):
+        class Names:
+            asked = 0
+
+            def load(self):
+                self.asked += 1
+        names = Names()
+        board = dashboard.Board(airmodel.Model(), wiscope.Capture(), None,
+                                bluetooth=dashboard.BleModel(names=names))
+        self.assertEqual(names.asked, 0)
+        board.listen_to("ble")
+        self.assertEqual(names.asked, 1)
+        with unittest.mock.patch.object(makers.threading, "Thread") as thread:
+            real = makers.BluetoothNames()
+            real.load()
+            real.load()
+        self.assertEqual(thread.call_count, 1)
+
 
 class FakePort:
     """Answers "stream" with a hello, one frame and a report, like the board."""
@@ -320,8 +354,10 @@ class FakePort:
     def write(self, data):
         self.written.append(data)
         if b"stream" in data:
-            stats = packet(wiscope.STATS, 2, struct.pack("<IIB", 1, 0, 6))
+            stats = packet(wiscope.STATS, 2, wiscope.STATS_BODY.pack(1, 0, 6, 0, 0))
             self.out += hello(0) + frame_packet(1, data=beacon(element(0, b"Lab"))) + stats
+            if b"ble" in data:
+                self.out += packet(wiscope.ADVERT, 3, ADVERT)
 
     def read(self, size):
         if not self.out:
@@ -360,6 +396,28 @@ class BoardTest(unittest.TestCase):
             board.stop()
         self.assertEqual(written[-1], b"text\n")
 
+    def test_listens_to_bluetooth(self):
+        written = []
+        board = dashboard.Board(airmodel.Model(), wiscope.Capture(), lambda: FakePort(written),
+                                channel=6, listen="ble")
+        board.start()
+        try:
+            wait_for(lambda: board.capture.adverts)
+            wait_for(lambda: dashboard.state(board, board.model, 60)["bluetooth"]["devices"])
+            board.tune(None)  # must not end Bluetooth
+            wait_for(lambda: written[-1] == b"hop\nble\n")
+            board.listen_to("both")
+            wait_for(lambda: written[-1] == b"hop\nboth\n")
+            board.listen_to("wifi")
+            wait_for(lambda: written[-1] == b"hop\n")
+        finally:
+            board.stop()
+        self.assertEqual(written[0], b"channel 6\nble\nstream\n")
+        now = dashboard.state(board, board.model, 60)
+        device = now["bluetooth"]["devices"][0]
+        self.assertEqual((device["name"], device["address"]), ("WiScope", "c0:01:02:03:04:05"))
+        self.assertEqual((now["totals"]["adverts"], now["tuning"]["listen"]), (1, "wifi"))
+
 
 class ReplayTest(unittest.TestCase):
     def test_reads_what_wiscope_writes(self):
@@ -376,6 +434,47 @@ class ReplayTest(unittest.TestCase):
                 file.write(b"something else entirely, and long")
             with self.assertRaises(SystemExit):
                 list(dashboard.read_pcap(path))
+
+    def test_bluetooth_file(self):
+        sender = (3, 1, bytes.fromhex("c00102030405"))
+        name = b"\x04\x09Lab"
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a-ble.pcap")
+            with open(path, "wb") as file:
+                file.write(wiscope.ble_pcap_header())
+                file.write(wiscope.ble_pcap_record(5_250_000, -70, *sender, name))
+                other = wiscope.ble_pcap_record(5_260_000, -1, *sender, name)
+                for damage in ((20, 0x0E), (22, 0x3E), (23, 0x0D), (24, 2), (33, 9)):  # not one advertisement
+                    file.write(other[:damage[0]] + bytes([damage[1]]) + other[damage[0] + 1:])
+                file.write(struct.pack("<IIII", 5, 0, 3, 3) + b"abc")
+                file.write(wiscope.ble_pcap_record(5_300_000, 127, *sender, b""))
+                file.write(wiscope.ble_pcap_record(5_400_000, -70, *sender, name)[:-2])  # cut off
+            self.assertEqual(list(dashboard.read_ble_pcap(path)),
+                             [(5.25, -70, *sender, name), (5.3, 127, *sender, b"")])
+            replay = dashboard.Replay(airmodel.Model(), wiscope.Capture(), path)
+            replay.start()
+            wait_for(lambda: replay.state == "ended")
+            now = dashboard.state(replay, replay.model, 60)
+            device = now["bluetooth"]["devices"][0]
+            self.assertEqual((device["name"], device["adverts"], device["rssi"]), ("Lab", 2, -70))
+            self.assertEqual((now["tuning"]["listen"], now["tuning"]["available"]), ("ble", False))
+            self.assertEqual((now["totals"]["adverts"], now["totals"]["frames"]), (2, 0))
+
+    def test_plays_at_the_original_speed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.pcap")
+            with open(path, "wb") as file:
+                file.write(wiscope.pcap_header())
+                for when in (5_000_000, 5_300_000):
+                    file.write(wiscope.pcap_record(when, 1, -42, 6, beacon(element(0, b"Lab"))))
+            replay = dashboard.Replay(airmodel.Model(), wiscope.Capture(), path)
+            started = time.monotonic()
+            replay.start()
+            wait_for(lambda: replay.state == "ended")
+            self.assertGreater(time.monotonic() - started, 0.25)
+            now = dashboard.state(replay, replay.model, 60)
+            self.assertEqual((now["totals"]["frames"], now["tuning"]["listen"]), (2, "wifi"))
+            self.assertEqual(now["networks"][0]["ssid"], "Lab")
 
 
 class ServerTest(unittest.TestCase):
@@ -424,6 +523,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.source.locked, 6)
         self.assertEqual(self.ask("POST", "/api/channel", '{"channel": null}', kind)[0], 200)
         self.assertIsNone(self.source.locked)
+
+    def test_choosing_what_to_listen_to(self):
+        kind = {"Content-Type": "application/json"}
+        self.assertEqual(self.ask("POST", "/api/channel", '{"channel": 6}', kind)[0], 200)
+        for wanted in ("ble", "both", "wifi", "ble"):
+            status, body = self.ask("POST", "/api/listen", json.dumps({"listen": wanted}), kind)
+            self.assertEqual((status, json.loads(body)), (200, {"listen": wanted}))
+            now = json.loads(self.ask("GET", "/api/state?seconds=60")[1])["tuning"]
+            self.assertEqual((now["listen"], now["locked"]), (wanted, 6))
+        for body in ('{"listen": "nfc"}', '{"listen": null}', '{"listen": []}', '{"channel": 6}', "x"):
+            self.assertEqual(self.ask("POST", "/api/listen", body, kind)[0], 400, body)
+        self.assertEqual(self.ask("POST", "/api/other", '{"other": 1}', kind)[0], 404)
+        self.assertEqual(self.source.listen, "ble")
+        self.source.can_tune = False  # like a replay
+        for path, body in (("listen", '{"listen": "wifi"}'), ("channel", '{"channel": 1}')):
+            self.assertEqual(self.ask("POST", f"/api/{path}", body, kind)[0], 409)
 
     def test_other_web_sites_are_refused(self):
         self.assertEqual(self.ask("GET", "/api/state", headers={"Host": "evil.example"})[0], 403)

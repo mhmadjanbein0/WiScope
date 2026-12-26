@@ -1,5 +1,5 @@
-// The packet below is also in tools/test_wiscope.py, so the C++ writer and the
-// Python reader are held to the same bytes.
+// tools/test_wiscope.py reads the same .inc files, so the C++ writer and the Python
+// reader are held to the same bytes.
 #include <string.h>
 #include <unity.h>
 
@@ -18,6 +18,22 @@ static void test_known_packet() {
     uint8_t out[64];
     const size_t n = wire::encodeFrame(7, {1000000, -42, 6, 48, wire::kShortPreamble}, frame,
                                        sizeof(frame), out, sizeof(out));
+    TEST_ASSERT_EQUAL_UINT32(sizeof(expected), n);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, out, n);
+}
+
+static wire::Advert advert() {
+    wire::Advert a = {1000000, -70, 3, 1, {0xc0, 1, 2, 3, 4, 5}, 12, {2, 1, 6, 8, 9}};
+    memcpy(a.data + 5, "WiScope", 7);
+    return a;
+}
+
+static void test_known_advertisement() {
+    const uint8_t expected[] = {
+#include "golden_advert.inc"
+    };
+    uint8_t out[64];
+    const size_t n = wire::encodeAdvert(8, advert(), out, sizeof(out));
     TEST_ASSERT_EQUAL_UINT32(sizeof(expected), n);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, out, n);
 }
@@ -41,11 +57,17 @@ static void test_refuses_what_does_not_fit() {
     uint8_t frame[100] = {0}, out[32];
     TEST_ASSERT_EQUAL_UINT32(0, wire::encodeFrame(0, {0, 0, 1, 0, 0}, frame, 100, out, sizeof(out)));
     TEST_ASSERT_EQUAL_UINT32(0, wire::encodeHello(0, 0, out, 5));
+    TEST_ASSERT_EQUAL_UINT32(0, wire::encodeAdvert(0, advert(), out, sizeof(out)));
+    wire::Advert tooLong = advert();
+    tooLong.length = wire::kMaxAdvertLen + 1;
+    uint8_t large[100];
+    TEST_ASSERT_EQUAL_UINT32(0, wire::encodeAdvert(0, tooLong, large, sizeof(large)));
 }
 
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_known_packet);
+    RUN_TEST(test_known_advertisement);
     RUN_TEST(test_every_length_fits_and_has_no_inner_zero);
     RUN_TEST(test_refuses_what_does_not_fit);
     return UNITY_END();

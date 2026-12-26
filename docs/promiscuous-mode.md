@@ -1,6 +1,6 @@
 # Promiscuous mode
 
-*[← How Wi-Fi works](how-wifi-works.md) · Part 2 of 4 · [The 4-way handshake →](handshake.md)*
+*[← How Wi-Fi works](how-wifi-works.md) · Part 2 of 5 · [The 4-way handshake →](handshake.md)*
 
 A Wi-Fi radio hears every frame on its channel. Normally it hands over only those that are for its own device. In **promiscuous mode** it hands over all of them. That one switch turns an inexpensive ESP32 into a Wi-Fi analyzer.
 

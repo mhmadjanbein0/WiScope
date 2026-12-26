@@ -4,6 +4,7 @@ import io
 import os
 import re
 import struct
+import tempfile
 import threading
 import time
 import unittest
@@ -11,8 +12,16 @@ import zlib
 
 import wiscope
 
-GOLDEN = os.path.join(os.path.dirname(__file__), "..", "test", "test_wire", "golden_packet.inc")
+GOLDEN = os.path.join(os.path.dirname(__file__), "..", "test", "test_wire")
 ACK = bytes([0xD4, 0, 0, 0, 1, 2, 3, 4, 5, 6])
+# Bluetooth LE: flags, and the name "WiScope".
+ADVERT = (wiscope.ADVERT_HEADER.pack(1_000_000, -70, 3, 1, bytes([0xC0, 1, 2, 3, 4, 5])) +
+          b"\x02\x01\x06\x08\x09WiScope")
+
+
+def golden(name):
+    with open(os.path.join(GOLDEN, name)) as file:
+        return bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", file.read()))
 
 
 def cobs_encode(data):
@@ -39,10 +48,11 @@ def hello(sequence, device_us=0):
     return packet(wiscope.HELLO, sequence, struct.pack("<BQ", wiscope.PROTOCOL_VERSION, device_us))
 
 
-def capture_of(stream, now_us=5_000_000):
+def capture_of(stream, now_us=5_000_000, ble=None):
     out = io.BytesIO()
     decoder = wiscope.Decoder()
-    capture = wiscope.Capture(out, now_us=lambda: now_us)
+    capture = wiscope.Capture(wiscope.Output(wiscope.pcap_header(), lambda: out), ble,
+                              now_us=lambda: now_us)
     for message in decoder.feed(stream):
         capture.handle(*message)
     return capture, decoder, out.getvalue()
@@ -50,11 +60,13 @@ def capture_of(stream, now_us=5_000_000):
 
 class DecoderTest(unittest.TestCase):
     def test_packet_written_by_the_firmware(self):
-        with open(GOLDEN) as file:
-            golden = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", file.read()))
-        self.assertEqual(golden, frame(7, 1_000_000))
-        self.assertEqual(list(wiscope.Decoder().feed(golden)),
+        self.assertEqual(golden("golden_packet.inc"), frame(7, 1_000_000))
+        self.assertEqual(list(wiscope.Decoder().feed(golden("golden_packet.inc"))),
                          [(wiscope.FRAME, 7, wiscope.FRAME_HEADER.pack(1_000_000, -42, 6, 48, 8) + ACK)])
+
+    def test_advertisement_written_by_the_firmware(self):
+        self.assertEqual(list(wiscope.Decoder().feed(golden("golden_advert.inc"))),
+                         [(wiscope.ADVERT, 8, ADVERT)])
 
     def test_every_length_survives_in_small_pieces(self):
         for length in (0, 1, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 508, 4091):
@@ -95,9 +107,48 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual((capture.frames, capture.lost), (2, 0))
 
     def test_board_drops_count_from_the_start_of_the_capture(self):
-        stats = [packet(wiscope.STATS, i, struct.pack("<IIB", 100, d, 6)) for i, d in ((1, 40), (2, 43))]
+        stats = [packet(wiscope.STATS, i, wiscope.STATS_BODY.pack(100, d, 6, 0, 0))
+                 for i, d in ((1, 40), (2, 43))]
         capture, _, _ = capture_of(hello(0) + b"".join(stats))
         self.assertEqual((capture.board_dropped, capture.lost, capture.channel), (3, 0, 6))
+
+    def test_bluetooth_is_counted_and_kept_out_of_the_wifi_file(self):
+        stats = [packet(wiscope.STATS, i, wiscope.STATS_BODY.pack(100, 4, 0, 50, d))
+                 for i, d in ((2, 10), (3, 12))]
+        capture, _, data = capture_of(hello(0) + packet(wiscope.ADVERT, 1, ADVERT) + b"".join(stats))
+        self.assertEqual((capture.adverts, capture.frames, capture.lost), (1, 0, 0))
+        self.assertEqual((capture.board_dropped, capture.channel), (2, None))
+        self.assertEqual(data, b"")
+
+    def test_bluetooth_file(self):
+        out = io.BytesIO()
+        ble = wiscope.Output(wiscope.ble_pcap_header(), lambda: out)
+        # The board says 0.75 s at hello, when the PC clock says 5.0 s. The advertisement: 1.0 s.
+        capture_of(hello(0, 750_000) + packet(wiscope.ADVERT, 1, ADVERT), ble=ble)
+        data = out.getvalue()
+        self.assertEqual(struct.unpack_from("<I", data, 20)[0], 201)
+        seconds, micros, saved, original = struct.unpack_from("<IIII", data, 24)
+        self.assertEqual((seconds, micros, saved, original), (5, 250_000, 31, 31))
+        # Written by hand from the Bluetooth specification: Vol 4, part E, 7.7.65.2.
+        self.assertEqual(data[40:].hex(" "), "00 00 00 01 04 3e 18 02 01 03 01 05 04 03 02 01 c0 "
+                         "0c 02 01 06 08 09 57 69 53 63 6f 70 65 ba")
+
+    def test_files_are_created_when_there_is_something_to_save(self):
+        with tempfile.TemporaryDirectory() as folder:
+            wifi, ble = (os.path.join(folder, "new", name) for name in ("lab.pcap", "lab-ble.pcap"))
+            capture = wiscope.Capture(*wiscope.outputs(wifi))
+            self.assertEqual(capture.close(wifi), "Saved nothing.")
+            with open(wifi, "wb") as file:
+                file.write(b"yesterday")
+            capture = wiscope.Capture(*wiscope.outputs(wifi))
+            for message in wiscope.Decoder().feed(hello(0) + packet(wiscope.ADVERT, 1, ADVERT)):
+                capture.handle(*message)
+            self.assertEqual(capture.close(wifi), f"Saved 1 advertisements to {ble}.")
+            with open(wifi, "rb") as file:
+                self.assertEqual(file.read(), b"yesterday")  # no Wi-Fi came, so it is still there
+            self.assertEqual(os.path.getsize(ble), 24 + 16 + 31)
+            with self.assertRaises(SystemExit):
+                wiscope.outputs(folder)
 
     def test_handshake_report(self):
         report = packet(wiscope.HANDSHAKE, 1, bytes(range(12)))
@@ -108,8 +159,10 @@ class CaptureTest(unittest.TestCase):
         class Full(io.BytesIO):
             def write(self, data):
                 raise OSError("No space left on device")
+        capture = wiscope.Capture(wiscope.Output(wiscope.pcap_header(), Full))
         with self.assertRaises(OSError):
-            wiscope.Capture(Full())
+            for message in wiscope.Decoder().feed(hello(0) + frame(1)):
+                capture.handle(*message)
 
 
 class Pipe(io.BytesIO):
@@ -130,8 +183,10 @@ class Pipe(io.BytesIO):
 class ViewerTest(unittest.TestCase):
     def capture(self, pipe, waiting=100):
         out = io.BytesIO()
-        capture = wiscope.Capture(out, now_us=lambda: 0)
-        capture.viewer = wiscope.Viewer(pipe, waiting)
+        capture = wiscope.Capture(wiscope.Output(wiscope.pcap_header(), lambda: out),
+                                  now_us=lambda: 0)
+        capture.wifi.viewer = wiscope.Viewer(pipe, wiscope.pcap_header(), waiting)
+        capture.wifi._open_pipe = self.fail  # it is open already
         for message in wiscope.Decoder().feed(hello(0) + frame(1) + frame(2)):
             capture.handle(*message)
         self.assertEqual(len(out.getvalue()), 24 + 2 * (16 + 23 + len(ACK)))
@@ -150,19 +205,37 @@ class ViewerTest(unittest.TestCase):
         pipe.ready.set()  # it has started: now it gets everything from the beginning
         self.wait_for(lambda: pipe.getvalue() == out.getvalue())
 
+    def test_wifi_and_bluetooth_get_a_window_each(self):
+        pipes = [Pipe(), Pipe()]
+        for pipe in pipes:
+            pipe.ready.set()
+        waiting = list(pipes)
+        capture = wiscope.Capture(*(wiscope.Output(header, open_pipe=lambda: waiting.pop(0)) for header
+                                    in (wiscope.pcap_header(), wiscope.ble_pcap_header())))
+        stream = [hello(0), packet(wiscope.ADVERT, 1, ADVERT), packet(wiscope.ADVERT, 2, ADVERT)]
+        for message in wiscope.Decoder().feed(b"".join(stream)):
+            capture.handle(*message)
+        self.assertEqual(len(waiting), 1)  # no frame yet, so no window for Wi-Fi
+        for message in wiscope.Decoder().feed(frame(3)):
+            capture.handle(*message)
+        self.wait_for(lambda: len(pipes[0].getvalue()) == 24 + 2 * 47)
+        self.wait_for(lambda: len(pipes[1].getvalue()) == 24 + 16 + 23 + len(ACK))
+        self.assertEqual(pipes[0].getvalue()[:24], wiscope.ble_pcap_header())
+        self.assertEqual(pipes[1].getvalue()[:24], wiscope.pcap_header())
+
     def test_closing_wireshark_changes_nothing_else(self):
         pipe = Pipe(BrokenPipeError())
         pipe.ready.set()
         with contextlib.redirect_stdout(io.StringIO()) as said:
             capture, _ = self.capture(pipe)
             self.wait_for(lambda: "Wireshark was closed" in said.getvalue())
-        self.assertFalse(capture.viewer.open)
+        self.assertFalse(capture.wifi.viewer.open)
 
     def test_a_stuck_wireshark_does_not_fill_the_memory(self):
         pipe = Pipe()
         with contextlib.redirect_stdout(io.StringIO()):
             capture, _ = self.capture(pipe, waiting=1)
-        self.assertFalse(capture.viewer.open)
+        self.assertFalse(capture.wifi.viewer.open)
         pipe.ready.set()
 
 

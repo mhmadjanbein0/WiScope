@@ -3,6 +3,7 @@ import json
 import unittest
 
 import airmodel
+import blemodel
 import makers
 import report
 from test_dashboard import AP, PHONE, beacon, data_up, eapol, element, qos_up, rsn
@@ -15,6 +16,7 @@ TOTALS = {"lost_on_board": 0, "lost_on_usb": 0}
 class ReportTest(unittest.TestCase):
     def setUp(self):
         self.model = airmodel.Model(makers.Makers({24: {0xAABBCC: "Acme"}}))
+        self.bluetooth = blemodel.BleModel()
         for bssid, name, security in ((AP, HOME, rsn(2)), (AP2, HOME, rsn(8)), (AP3, CAFE, b"")):
             self.model.frame(100, -50, 6, beacon(element(0, name) + element(3, b"\x06") + security,
                                                  bool(security), bssid))
@@ -23,7 +25,8 @@ class ReportTest(unittest.TestCase):
         self.model.listened(100, 6, 50)
 
     def state(self, **more):
-        return dict(self.model.snapshot(101, 60), totals=TOTALS, **more)
+        return dict(self.model.snapshot(101, 60), totals=TOTALS,
+                    bluetooth=self.bluetooth.snapshot(101, 60), **more)
 
     def texts(self, state, number=None):
         return [line["text"] for line in report.summary(state, number)]
@@ -41,6 +44,17 @@ class ReportTest(unittest.TestCase):
         for mac in (AP, PHONE, AP2, AP3, AP3[:5] + b"\x09"):
             self.assertNotIn(airmodel.mac_text(mac), text)
             self.assertNotIn(airmodel.mac_text(mac)[-5:], text)
+
+    def test_hiding_covers_bluetooth(self):
+        self.bluetooth.advert(100, -50, 0, 1, PHONE, b"\x05\x09Jane")
+        self.bluetooth.advert(100, -50, 3, 1, AP2, b"\x0a\x16\xaa\xfe\x10\x00\x03cafe")
+        plain = self.state()
+        self.assertEqual([d["name"] for d in plain["bluetooth"]["devices"]], ["Jane", None])
+        self.assertIn("https://cafe", json.dumps(plain["bluetooth"]))
+        text = json.dumps(report.hide(plain)["bluetooth"])
+        for secret in ("Jane", "cafe", airmodel.mac_text(PHONE), airmodel.mac_text(AP2)):
+            self.assertNotIn(secret, text)
+        self.assertIn("Bluetooth device 2", text)
 
     def test_hidden_names_keep_their_meaning(self):
         hidden = report.hide(self.state())
@@ -87,7 +101,8 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("sent again", " ".join(self.texts(state, 1)))
 
     def test_nothing_heard(self):
-        empty = dict(airmodel.Model().snapshot(101, 60), totals=TOTALS)
+        empty = dict(airmodel.Model().snapshot(101, 60), totals=TOTALS,
+                     bluetooth=blemodel.BleModel().snapshot(101, 60))
         self.assertEqual(self.texts(empty)[0], "0 networks heard near the board.")
         self.assertEqual(report.hide(empty)["networks"], [])
 

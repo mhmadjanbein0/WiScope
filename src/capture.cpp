@@ -123,8 +123,10 @@ bool begin() {
            ok(esp_wifi_set_promiscuous_filter(&types), "frame filter") &&
            ok(esp_wifi_set_promiscuous_ctrl_filter(&controlTypes), "control filter") &&
            ok(esp_wifi_set_promiscuous_rx_cb(&onFrame), "frame callback") &&
-           ok(esp_wifi_set_promiscuous(true), "promiscuous mode");
+           listen(true);
 }
+
+bool listen(bool on) { return ok(esp_wifi_set_promiscuous(on), "promiscuous mode"); }
 
 bool setChannel(uint8_t channel, ieee80211::Secondary secondary) {
     wifi_second_chan_t second = WIFI_SECOND_CHAN_NONE;
