@@ -4,7 +4,8 @@
     python tools/dashboard.py                       all channels
     python tools/dashboard.py --channel 6           stay on one channel
     python tools/dashboard.py --listen ble          start with Bluetooth LE instead of Wi-Fi
-    python tools/dashboard.py -o captures/lab.pcap  also save every frame for Wireshark
+    python tools/dashboard.py -o captures/lab.pcap  also save everything for Wireshark. Bluetooth
+                                                    goes to captures/lab-ble.pcap
     python tools/dashboard.py --wireshark           also show every frame live in Wireshark
     python tools/dashboard.py --replay lab.pcap     play a saved capture, no board needed
 
@@ -41,7 +42,6 @@ PAGES = {
     "/icon.svg": ("../assets/icon.svg", "image/svg+xml"),
 }
 RANGES = (60, 300, 900)  # seconds
-LISTEN = ("wifi", "ble", "both")
 
 
 class Board:
@@ -84,12 +84,6 @@ class Board:
                 self.state, self.message = "waiting", str(error).strip()
             self._stop.wait(1)
 
-    @staticmethod
-    def _tune_command(channel, listen):
-        """Choosing a channel also switches to Wi-Fi alone, so anything else comes after it."""
-        return (f"channel {channel}\n" if channel else "hop\n") + (
-            "" if listen == "wifi" else f"{listen}\n")
-
     def _read(self, port):
         decoder = wiscope.Decoder()
         self.capture.connected = False
@@ -104,10 +98,10 @@ class Board:
                     "The board does not answer. Is the WiScope firmware on it?")
             wanted = self.locked, self.listen
             if (silent or not self.capture.connected) and now - last_asked > 1:
-                port.write((self._tune_command(*wanted) + "stream\n").encode())
+                port.write((wiscope.radio_command(*wanted) + "stream\n").encode())
                 last_asked, sent = now, wanted
             elif wanted != sent:
-                port.write(self._tune_command(*wanted).encode())
+                port.write(wiscope.radio_command(*wanted).encode())
                 sent = wanted
             for kind, sequence, payload in decoder.feed(port.read(max(1, port.in_waiting))):
                 self.capture.handle(kind, sequence, payload)
@@ -150,19 +144,46 @@ def _read_radiotap(record):
     return size, device_us, rssi, channel, rate, flags
 
 
+def _records(path, header):
+    """Yields (time in s, data) from a file that begins with this header."""
+    with open(path, "rb") as file:
+        if file.read(24) != header:
+            raise SystemExit(f"{path} was not written by WiScope.")
+        while len(start := file.read(16)) == 16:
+            seconds, micros, saved, _ = struct.unpack("<IIII", start)
+            record = file.read(saved)
+            if len(record) < saved:
+                return  # the capture was cut off here
+            yield seconds + micros / 1e6, record
+
+
 def read_pcap(path):
     """Yields (time in s, rssi, channel, frame, device time in us, rate, flags) from a file
     written by WiScope. Files from older versions have rate and flags 0."""
+    for when, record in _records(path, wiscope.pcap_header()):
+        if len(record) < 26:
+            return
+        size, device_us, rssi, channel, rate, flags = _read_radiotap(record)
+        yield when, rssi, channel, record[size:], device_us, rate, flags
+
+
+def read_ble_pcap(path):
+    """Yields (time in s, rssi, kind, address type, address, data) from a Bluetooth file.
+    Other programs use the same format for more than advertisements. That is left out."""
+    report = wiscope.HCI_REPORT
+    for when, record in _records(path, wiscope.ble_pcap_header()):
+        if len(record) < report.size + 1:
+            continue
+        *start, kind, address_type, address, length = report.unpack_from(record)
+        if (start == [1, 0x04, 0x3E, 12 + length, 0x02, 1] and
+                len(record) == report.size + length + 1):
+            yield (when, struct.unpack("b", record[-1:])[0], kind, address_type, address[::-1],
+                   record[report.size:-1])
+
+
+def is_ble_pcap(path):
     with open(path, "rb") as file:
-        if file.read(24) != wiscope.pcap_header():
-            raise SystemExit(f"{path} was not written by WiScope.")
-        while len(header := file.read(16)) == 16:
-            seconds, micros, saved, _ = struct.unpack("<IIII", header)
-            record = file.read(saved)
-            if saved < 26 or len(record) < saved:
-                return  # the capture was cut off here
-            size, device_us, rssi, channel, rate, flags = _read_radiotap(record)
-            yield seconds + micros / 1e6, rssi, channel, record[size:], device_us, rate, flags
+        return file.read(24) == wiscope.ble_pcap_header()
 
 
 class Replay:
@@ -170,11 +191,11 @@ class Replay:
 
     can_tune = False
     locked = None
-    listen = "wifi"
 
-    def __init__(self, model, capture, path):
+    def __init__(self, model, capture, path, bluetooth=None):
         self.model = model
-        self.bluetooth = BleModel()  # stays empty: these files hold only Wi-Fi
+        self.bluetooth = bluetooth or BleModel()
+        self.listen = "ble" if is_ble_pcap(path) else "wifi"  # one file holds one of them
         self.capture = capture
         self.state, self.message = "replay", f"Playing {os.path.basename(path)}"
         self._path = path
@@ -189,13 +210,32 @@ class Replay:
         self._thread.join(3)
 
     def _run(self):
-        offset = previous = None
-        for when, rssi, channel, frame, device_us, rate, flags in read_pcap(self._path):
+        if self.listen == "ble":
+            self.bluetooth.prepare()
+            for _, *advert in self._in_time(read_ble_pcap(self._path)):
+                self.bluetooth.advert(time.time(), *advert)
+                self.capture.adverts += 1
+        else:
+            self._play_wifi()
+        if not self._stop.is_set():
+            self.state, self.message = "ended", "The capture has ended"
+
+    def _in_time(self, records):
+        """Passes each record on when its time has come."""
+        offset = None
+        for record in records:
             if offset is None:
-                offset, previous = time.time() - when, when
-            wait = when + offset - time.time()
+                offset = time.time() - record[0]
+            wait = record[0] + offset - time.time()
             if wait > 0.01 and self._stop.wait(wait):
                 return
+            yield record
+
+    def _play_wifi(self):
+        previous = None
+        for when, rssi, channel, frame, device_us, rate, flags in self._in_time(
+                read_pcap(self._path)):
+            previous = when if previous is None else previous
             # The file does not say where the radio was between two frames, so this is close,
             # not exact: count the pause for the channel of the later frame.
             self.model.listened(time.time(), channel, min(max(when - previous, 0), 0.3))
@@ -203,7 +243,6 @@ class Replay:
             self.capture.frames += 1
             self.capture.channel = channel
             previous = when
-        self.state, self.message = "ended", "The capture has ended"
 
 
 def state(source, model, seconds):
@@ -301,8 +340,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError):
             wanted = 0
         source = self.server.source
-        if path == "/api/listen" and wanted not in LISTEN:
-            self._reply(400, {"error": f"listen must be one of {LISTEN}"})
+        if path == "/api/listen" and wanted not in wiscope.LISTEN:
+            self._reply(400, {"error": f"listen must be one of {wiscope.LISTEN}"})
         elif path == "/api/channel" and wanted is not None and (
                 type(wanted) is not int or wanted not in CHANNELS):
             self._reply(400, {"error": "channel must be 1-13 or null"})
@@ -350,11 +389,13 @@ def main():
     parser.add_argument("--port", help="serial port, such as COM5 (default: find the board)")
     parser.add_argument("--channel", type=int, choices=CHANNELS, metavar="1-13",
                         help="stay on one channel (default: go through all of them)")
-    parser.add_argument("--listen", choices=LISTEN, default="wifi",
+    parser.add_argument("--listen", choices=wiscope.LISTEN, default="wifi",
                         help="what to listen to at first (default: wifi). With both, each has "
                              "the radio for half of the time")
-    parser.add_argument("-o", "--output", help="also save every frame to this .pcap file")
-    parser.add_argument("--wireshark", action="store_true", help="also show frames live")
+    parser.add_argument("-o", "--output", help="also save everything to this .pcap file. "
+                        "Bluetooth goes to the same name with -ble at the end")
+    parser.add_argument("--wireshark", action="store_true", help="also show it live, with a "
+                        "window each for Wi-Fi and Bluetooth")
     parser.add_argument("--replay", metavar="FILE", help="play a .pcap that WiScope saved")
     parser.add_argument("--http-port", type=int, default=8088, help="default: 8088")
     parser.add_argument("--no-browser", action="store_true", help="do not open the page")
@@ -363,7 +404,7 @@ def main():
     makers = Makers()
     makers.load()
     model = Model(makers)
-    file = None
+    bluetooth = BleModel(makers, BluetoothNames())
     viewer = wiscope.find_wireshark() if args.wireshark else None
     if args.replay:
         if args.output or args.port or args.channel or args.wireshark or args.listen != "wifi":
@@ -371,23 +412,19 @@ def main():
                          "--wireshark")
         if not os.path.isfile(args.replay):
             raise SystemExit(f"{args.replay} does not exist.")
-        next(read_pcap(args.replay), None)  # complain now if it is not ours
-        source = Replay(model, wiscope.Capture(), args.replay)
+        if not is_ble_pcap(args.replay):
+            next(read_pcap(args.replay), None)  # complain now if it is not ours
+        source = Replay(model, wiscope.Capture(), args.replay, bluetooth)
     else:
         open_port = serial_opener(args.port)
-        if args.output:
-            os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
-            file = open(args.output, "wb")
-        source = Board(model, wiscope.Capture(file), open_port, args.channel,
-                       BleModel(makers, BluetoothNames()), args.listen)
+        capture = wiscope.Capture(*wiscope.outputs(args.output, viewer))
+        source = Board(model, capture, open_port, args.channel, bluetooth, args.listen)
 
     try:
         server = Server(args.http_port, source)
     except OSError:
         raise SystemExit(f"Port {args.http_port} is in use. Is the dashboard already open? "
                          "Choose another one with --http-port.")
-    if viewer:
-        source.capture.viewer = wiscope.open_wireshark(viewer)
     source.start()
     url = f"http://127.0.0.1:{args.http_port}"
     print(f"Dashboard: {url}   Ctrl+C stops.", flush=True)
@@ -400,9 +437,9 @@ def main():
     finally:
         server.server_close()
         source.stop()
-        if file:
-            file.close()
-            print(f"Saved {source.capture.frames} frames to {args.output}.")
+        said = source.capture.close(args.output)
+        if args.output:
+            print(said)
 
 
 if __name__ == "__main__":

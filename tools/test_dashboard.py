@@ -435,6 +435,47 @@ class ReplayTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 list(dashboard.read_pcap(path))
 
+    def test_bluetooth_file(self):
+        sender = (3, 1, bytes.fromhex("c00102030405"))
+        name = b"\x04\x09Lab"
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a-ble.pcap")
+            with open(path, "wb") as file:
+                file.write(wiscope.ble_pcap_header())
+                file.write(wiscope.ble_pcap_record(5_250_000, -70, *sender, name))
+                other = wiscope.ble_pcap_record(5_260_000, -1, *sender, name)
+                for damage in ((20, 0x0E), (22, 0x3E), (23, 0x0D), (24, 2), (33, 9)):  # not one advertisement
+                    file.write(other[:damage[0]] + bytes([damage[1]]) + other[damage[0] + 1:])
+                file.write(struct.pack("<IIII", 5, 0, 3, 3) + b"abc")
+                file.write(wiscope.ble_pcap_record(5_300_000, 127, *sender, b""))
+                file.write(wiscope.ble_pcap_record(5_400_000, -70, *sender, name)[:-2])  # cut off
+            self.assertEqual(list(dashboard.read_ble_pcap(path)),
+                             [(5.25, -70, *sender, name), (5.3, 127, *sender, b"")])
+            replay = dashboard.Replay(airmodel.Model(), wiscope.Capture(), path)
+            replay.start()
+            wait_for(lambda: replay.state == "ended")
+            now = dashboard.state(replay, replay.model, 60)
+            device = now["bluetooth"]["devices"][0]
+            self.assertEqual((device["name"], device["adverts"], device["rssi"]), ("Lab", 2, -70))
+            self.assertEqual((now["tuning"]["listen"], now["tuning"]["available"]), ("ble", False))
+            self.assertEqual((now["totals"]["adverts"], now["totals"]["frames"]), (2, 0))
+
+    def test_plays_at_the_original_speed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.pcap")
+            with open(path, "wb") as file:
+                file.write(wiscope.pcap_header())
+                for when in (5_000_000, 5_300_000):
+                    file.write(wiscope.pcap_record(when, 1, -42, 6, beacon(element(0, b"Lab"))))
+            replay = dashboard.Replay(airmodel.Model(), wiscope.Capture(), path)
+            started = time.monotonic()
+            replay.start()
+            wait_for(lambda: replay.state == "ended")
+            self.assertGreater(time.monotonic() - started, 0.25)
+            now = dashboard.state(replay, replay.model, 60)
+            self.assertEqual((now["totals"]["frames"], now["tuning"]["listen"]), (2, "wifi"))
+            self.assertEqual(now["networks"][0]["ssid"], "Lab")
+
 
 class ServerTest(unittest.TestCase):
     def setUp(self):

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Receive raw 802.11 frames from a WiScope board and save them as .pcap.
+"""Receive raw 802.11 frames or Bluetooth LE advertisements from a WiScope board and save them
+as .pcap.
 
     python tools/wiscope.py                          capture all channels to captures/
     python tools/wiscope.py --channel 6 --wireshark  one channel, and watch it live
+    python tools/wiscope.py --listen ble             Bluetooth LE instead of Wi-Fi
     python tools/wiscope.py --port COM5 -o lab.pcap
 
+A .pcap file holds one kind of data, so Bluetooth goes to a file of its own: lab-ble.pcap.
 Needs pyserial (pip install pyserial). Ctrl+C stops the capture.
 """
 import argparse
@@ -36,7 +39,10 @@ MAX_PACKET = 8192  # longer than any real packet; bounds memory if the input is 
 # USB vendor ids: Espressif native USB, WCH (CH34x) and Silicon Labs (CP210x) bridges.
 BOARD_VIDS = {0x303A, 0x1A86, 0x10C4}
 
+LISTEN = ("wifi", "ble", "both")
+
 LINKTYPE_IEEE802_11_RADIOTAP = 127
+LINKTYPE_BLUETOOTH_HCI_H4_WITH_PHDR = 201
 SNAPLEN = 65535
 
 
@@ -82,8 +88,17 @@ class Decoder:
             yield kind, sequence, body[5:]
 
 
-def pcap_header():
-    return struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, SNAPLEN, LINKTYPE_IEEE802_11_RADIOTAP)
+def pcap_header(linktype=LINKTYPE_IEEE802_11_RADIOTAP):
+    return struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, SNAPLEN, linktype)
+
+
+def ble_pcap_header():
+    return pcap_header(LINKTYPE_BLUETOOTH_HCI_H4_WITH_PHDR)
+
+
+def _record(epoch_us, data):
+    seconds, micros = divmod(epoch_us, 1_000_000)
+    return struct.pack("<IIII", seconds, micros, len(data), len(data)) + data
 
 
 def pcap_record(epoch_us, device_us, rssi, channel, frame, rate=0, flags=0):
@@ -102,20 +117,32 @@ def pcap_record(epoch_us, device_us, rssi, channel, frame, rate=0, flags=0):
     radiotap = struct.pack("<BBHIQBBHHb", 0, 0, 23 + len(mcs), present, device_us,
                            2 if flags & SHORT_PREAMBLE else 0, legacy_rate,
                            frequency, 0x0080, rssi) + mcs  # 0x0080 = 2.4 GHz
-    data = radiotap + frame
-    seconds, micros = divmod(epoch_us, 1_000_000)
-    return struct.pack("<IIII", seconds, micros, len(data), len(data)) + data
+    return _record(epoch_us, radiotap + frame)
+
+
+# In front of an advertisement: received, an event, "LE Meta", its length, "advertising
+# report", one report, kind, address type, address (last byte first), length of the data.
+HCI_REPORT = struct.Struct(">I5B2B6sB")
+
+
+def ble_pcap_record(epoch_us, rssi, kind, address_type, address, data):
+    """One advertisement, in the form in which a Bluetooth chip reports it to its computer.
+    A capture from the air would also have the channel and a checksum. The board does not know
+    them, and this form has no place where we would have to make them up."""
+    return _record(epoch_us, HCI_REPORT.pack(1, 0x04, 0x3E, 12 + len(data), 0x02, 1, kind,
+                                             address_type, address[::-1], len(data)) +
+                   data + struct.pack("b", rssi))
 
 
 class Viewer:
     """Passes the capture on to Wireshark from a thread of its own. Wireshark needs several
     seconds to start, and the board does not wait."""
 
-    def __init__(self, pipe, waiting=50_000):
+    def __init__(self, pipe, header, waiting=50_000):
         self.open = True
         self._pipe = pipe
         self._records = queue.Queue(waiting)
-        self.write(pcap_header())
+        self.write(header)
         threading.Thread(target=self._run, daemon=True).start()
 
     def write(self, record):
@@ -137,13 +164,59 @@ class Viewer:
         print("\nWireshark was closed or stopped reading. Everything else goes on.", flush=True)
 
 
-class Capture:
-    """Applies messages from the board. Writes the frames to the file and to the viewer, if
-    there are any."""
+class Output:
+    """Where one kind of data goes: to a file, to Wireshark, to both or to neither.
 
-    def __init__(self, file=None, now_us=lambda: time.time_ns() // 1000):
-        self._file = file
+    Both are opened when the first record arrives. So listening to Bluetooth alone neither
+    replaces an older Wi-Fi file nor opens an empty window."""
+
+    def __init__(self, header, open_file=None, open_pipe=None):
+        self._header = header
+        self._open_file = open_file
+        self._open_pipe = open_pipe
+        self.file = None
         self.viewer = None
+
+    def write(self, record):
+        if self._open_file:
+            if self.file is None:
+                self.file = self._open_file()
+                self.file.write(self._header)
+            self.file.write(record)
+        if self._open_pipe:
+            if self.viewer is None:
+                self.viewer = Viewer(self._open_pipe(), self._header)
+            self.viewer.write(record)
+
+    def close(self):
+        if self.file:
+            self.file.close()
+
+
+def ble_path(path):
+    """lab.pcap: lab-ble.pcap"""
+    root, extension = os.path.splitext(path)
+    return f"{root}-ble{extension}"
+
+
+def outputs(path=None, wireshark=None):
+    """The outputs for Wi-Fi and for Bluetooth. `wireshark` is the program, or None."""
+    if path:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        if os.path.isdir(path):
+            raise SystemExit(f"{path} is a folder. Add a file name.")
+    open_pipe = (lambda: open_wireshark(wireshark)) if wireshark else None
+    return (Output(pcap_header(), (lambda: open(path, "wb")) if path else None, open_pipe),
+            Output(ble_pcap_header(), (lambda: open(ble_path(path), "wb")) if path else None,
+                   open_pipe))
+
+
+class Capture:
+    """Applies messages from the board, and passes frames and advertisements on."""
+
+    def __init__(self, wifi=None, ble=None, now_us=lambda: time.time_ns() // 1000):
+        self.wifi = wifi or Output(pcap_header())
+        self.ble = ble or Output(ble_pcap_header())
         self.frames = 0
         self.lost = 0           # packets missing on the USB link
         self.adverts = 0        # Bluetooth LE advertisements
@@ -155,7 +228,6 @@ class Capture:
         self._clock_offset = 0
         self._next_sequence = None
         self._first_dropped = None
-        self._write(pcap_header())
 
     def handle(self, kind, sequence, payload):
         if kind == HELLO:
@@ -176,8 +248,8 @@ class Capture:
         self._next_sequence = (sequence + 1) & 0xFFFFFFFF
         if kind == FRAME:
             device_us, rssi, channel, rate, flags = FRAME_HEADER.unpack_from(payload)
-            self._write(pcap_record(device_us + self._clock_offset, device_us, rssi, channel,
-                                    payload[FRAME_HEADER.size:], rate, flags))
+            self.wifi.write(pcap_record(device_us + self._clock_offset, device_us, rssi, channel,
+                                        payload[FRAME_HEADER.size:], rate, flags))
             self.frames += 1
         elif kind == STATS:
             _, frames_dropped, channel, _, adverts_dropped = STATS_BODY.unpack_from(payload)
@@ -187,17 +259,23 @@ class Capture:
                 self._first_dropped = dropped
             self.board_dropped = dropped - self._first_dropped
         elif kind == ADVERT:
+            device_us, *sender = ADVERT_HEADER.unpack_from(payload)
+            self.ble.write(ble_pcap_record(device_us + self._clock_offset, *sender,
+                                           payload[ADVERT_HEADER.size:]))
             self.adverts += 1
         elif kind == HANDSHAKE:
             self.handshakes += 1
             network, client = payload[:6].hex(":"), payload[6:12].hex(":")
             print(f"\n4-way handshake captured: network {network}, client {client}")
 
-    def _write(self, record):
-        if self._file:
-            self._file.write(record)
-        if self.viewer:
-            self.viewer.write(record)
+    def close(self, path=None):
+        """Closes the files, and says what is in them."""
+        self.wifi.close()
+        self.ble.close()
+        saved = [f"{count:,} {what} to {name}" for count, what, name, output in (
+            (self.frames, "frames", path, self.wifi),
+            (self.adverts, "advertisements", path and ble_path(path), self.ble)) if output.file]
+        return f"Saved {' and '.join(saved) or 'nothing'}."
 
 
 def find_port():
@@ -224,15 +302,21 @@ def find_wireshark():
 
 
 def open_wireshark(program):
-    # Its own messages would fill this terminal.
+    """The pipe into a new window of it. Its own messages would fill this terminal."""
     wireshark = subprocess.Popen([program, "-k", "-i", "-"], stdin=subprocess.PIPE, bufsize=0,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return Viewer(wireshark.stdin)
+    return wireshark.stdin
 
 
-def run(port, capture, decoder, channel):
+def radio_command(channel, listen):
+    """Choosing a channel also switches to Wi-Fi alone, so anything else comes after it."""
+    return (f"channel {channel}\n" if channel else "hop\n") + (
+        "" if listen == "wifi" else f"{listen}\n")
+
+
+def run(port, capture, decoder, channel, listen):
     """Read from the board until Ctrl+C."""
-    start = f"channel {channel}\nstream\n" if channel else "hop\nstream\n"
+    start = radio_command(channel, listen) + "stream\n"
     started = last_heard = last_status = time.monotonic()
     last_asked = 0.0
     while True:
@@ -249,19 +333,27 @@ def run(port, capture, decoder, channel):
             last_heard = time.monotonic()
         if now - last_status >= 1:
             last_status = now
-            print(f"\r{capture.frames} frames | ch {capture.channel or '-'} | lost: "
+            heard = [f"{capture.frames} frames | ch {capture.channel or '-'}"] * (listen != "ble")
+            heard += [f"{capture.adverts} advertisements"] * (listen != "wifi")
+            print(f"\r{' | '.join(heard)} | lost: "
                   f"{capture.board_dropped} on the board, {capture.lost} on USB   ",
                   end="", flush=True)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Save raw 802.11 frames from a WiScope board "
-                                                 "as .pcap. Use it on your own networks.")
+    parser = argparse.ArgumentParser(description="Save raw 802.11 frames or Bluetooth LE "
+                                                 "advertisements from a WiScope board as .pcap. "
+                                                 "Use it on your own networks and devices.")
     parser.add_argument("--port", help="serial port, such as COM5 (default: find the board)")
-    parser.add_argument("-o", "--output", help="file to write (default: captures/<date>.pcap)")
+    parser.add_argument("-o", "--output", help="file to write (default: captures/<date>.pcap). "
+                        "Bluetooth goes to the same name with -ble at the end")
     parser.add_argument("--channel", type=int, choices=range(1, 14), metavar="1-13",
                         help="stay on one channel (default: go through all of them)")
-    parser.add_argument("--wireshark", action="store_true", help="also show frames live")
+    parser.add_argument("--listen", choices=LISTEN, default="wifi",
+                        help="what to listen to (default: wifi). With both, each has the radio "
+                             "for half of the time")
+    parser.add_argument("--wireshark", action="store_true", help="also show it live, with a "
+                        "window each for Wi-Fi and Bluetooth")
     args = parser.parse_args()
 
     try:
@@ -279,22 +371,21 @@ def main():
         raise SystemExit(f"Could not open {port.port}: {error}")
 
     path = args.output or datetime.datetime.now().strftime("captures/wiscope-%Y%m%d-%H%M%S.pcap")
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     decoder = Decoder()
-    with port, open(path, "wb") as file:
-        capture = Capture(file)
-        if viewer:
-            capture.viewer = open_wireshark(viewer)
-        print(f"Capturing from {port.port} to {path}. Ctrl+C stops.")
+    capture = Capture(*outputs(path, viewer))
+    with port:
+        print(f"Capturing from {port.port} to {ble_path(path) if args.listen == 'ble' else path}. "
+              "Ctrl+C stops.")
         try:
-            run(port, capture, decoder, args.channel)
+            run(port, capture, decoder, args.channel, args.listen)
         except KeyboardInterrupt:
             port.write(b"text\n")
         except serial.SerialException as error:
             print(f"\nLost the board: {error}", file=sys.stderr)
-    print(f"\nSaved {capture.frames} frames and {capture.handshakes} complete handshakes to "
-          f"{path}. Lost: {capture.board_dropped} on the board, {capture.lost} on USB. "
-          f"Damaged packets: {decoder.damaged}.")
+        finally:
+            print(f"\n{capture.close(path)} Complete handshakes: {capture.handshakes}. "
+                  f"Lost: {capture.board_dropped} on the board, {capture.lost} on USB. "
+                  f"Damaged packets: {decoder.damaged}.")
 
 
 if __name__ == "__main__":
