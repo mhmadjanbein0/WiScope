@@ -3,6 +3,7 @@
 
     python tools/dashboard.py                       all channels
     python tools/dashboard.py --channel 6           stay on one channel
+    python tools/dashboard.py --listen ble          Bluetooth LE instead of Wi-Fi (JSON only so far)
     python tools/dashboard.py -o captures/lab.pcap  also save every frame for Wireshark
     python tools/dashboard.py --wireshark           also show every frame live in Wireshark
     python tools/dashboard.py --replay lab.pcap     play a saved capture, no board needed
@@ -25,7 +26,8 @@ from urllib.parse import parse_qs, urlsplit
 import report
 import wiscope
 from airmodel import CHANNELS, Model
-from makers import Makers
+from blemodel import BleModel
+from makers import BluetoothNames, Makers
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGES = {
@@ -39,6 +41,7 @@ PAGES = {
     "/icon.svg": ("../assets/icon.svg", "image/svg+xml"),
 }
 RANGES = (60, 300, 900)  # seconds
+LISTEN = ("wifi", "ble", "both")
 
 
 class Board:
@@ -46,8 +49,10 @@ class Board:
 
     can_tune = True
 
-    def __init__(self, model, capture, open_port, channel=None):
+    def __init__(self, model, capture, open_port, channel=None, bluetooth=None, listen="wifi"):
         self.model = model
+        self.bluetooth = bluetooth or BleModel()
+        self.listen = listen
         self.capture = capture
         self.locked = channel  # None: go through all channels
         self.state, self.message = "waiting", "Looking for the board"
@@ -75,8 +80,10 @@ class Board:
             self._stop.wait(1)
 
     @staticmethod
-    def _tune_command(channel):
-        return f"channel {channel}\n" if channel else "hop\n"
+    def _tune_command(channel, listen):
+        """Choosing a channel also switches to Wi-Fi alone, so anything else comes after it."""
+        return (f"channel {channel}\n" if channel else "hop\n") + (
+            "" if listen == "wifi" else f"{listen}\n")
 
     def _read(self, port):
         decoder = wiscope.Decoder()
@@ -90,12 +97,12 @@ class Board:
             if silent:
                 self.state, self.message = "waiting", (
                     "The board does not answer. Is the WiScope firmware on it?")
-            wanted = self.locked
+            wanted = self.locked, self.listen
             if (silent or not self.capture.connected) and now - last_asked > 1:
-                port.write((self._tune_command(wanted) + "stream\n").encode())
+                port.write((self._tune_command(*wanted) + "stream\n").encode())
                 last_asked, sent = now, wanted
             elif wanted != sent:
-                port.write(self._tune_command(wanted).encode())
+                port.write(self._tune_command(*wanted).encode())
                 sent = wanted
             for kind, sequence, payload in decoder.feed(port.read(max(1, port.in_waiting))):
                 self.capture.handle(kind, sequence, payload)
@@ -108,10 +115,17 @@ class Board:
                     device_us, rssi, channel, rate, flags = header.unpack_from(payload)
                     self.model.frame(time.time(), rssi, channel, payload[header.size:],
                                      device_us, rate, flags)
+                elif kind == wiscope.ADVERT:
+                    header = wiscope.ADVERT_HEADER
+                    _, rssi, advert_kind, address_kind, address = header.unpack_from(payload)
+                    self.bluetooth.advert(time.time(), rssi, advert_kind, address_kind, address,
+                                          payload[header.size:])
                 elif kind == wiscope.STATS:  # sent when the radio leaves a channel
                     if self.capture.channel:
+                        # With "both", Bluetooth has the radio for half of the time.
+                        share = 0.5 if wanted[1] == "both" else 1
                         self.model.listened(time.time(), self.capture.channel,
-                                            min(last_heard - last_stats, 1))
+                                            share * min(last_heard - last_stats, 1))
                     last_stats = last_heard
         port.write(b"text\n")
 
@@ -151,9 +165,11 @@ class Replay:
 
     can_tune = False
     locked = None
+    listen = "wifi"
 
     def __init__(self, model, capture, path):
         self.model = model
+        self.bluetooth = BleModel()  # stays empty: these files hold only Wi-Fi
         self.capture = capture
         self.state, self.message = "replay", f"Playing {os.path.basename(path)}"
         self._path = path
@@ -190,9 +206,11 @@ def state(source, model, seconds):
     result = model.snapshot(time.time(), seconds)
     result.update({
         "status": {"state": source.state, "message": source.message},
+        "bluetooth": source.bluetooth.snapshot(time.time(), seconds),
         "tuning": {"channel": capture.channel, "locked": source.locked,
-                   "available": source.can_tune},
-        "totals": {"frames": capture.frames, "lost_on_board": capture.board_dropped,
+                   "available": source.can_tune, "listen": source.listen},
+        "totals": {"frames": capture.frames, "adverts": capture.adverts,
+                   "lost_on_board": capture.board_dropped,
                    "lost_on_usb": capture.lost},
     })
     return result
@@ -317,6 +335,9 @@ def main():
     parser.add_argument("--port", help="serial port, such as COM5 (default: find the board)")
     parser.add_argument("--channel", type=int, choices=CHANNELS, metavar="1-13",
                         help="stay on one channel (default: go through all of them)")
+    parser.add_argument("--listen", choices=LISTEN, default="wifi",
+                        help="what to listen to (default: wifi). With both, each has the radio "
+                             "for half of the time")
     parser.add_argument("-o", "--output", help="also save every frame to this .pcap file")
     parser.add_argument("--wireshark", action="store_true", help="also show frames live")
     parser.add_argument("--replay", metavar="FILE", help="play a .pcap that WiScope saved")
@@ -326,12 +347,16 @@ def main():
 
     makers = Makers()
     makers.load()
+    names = BluetoothNames()
+    if args.listen != "wifi":
+        names.load()
     model = Model(makers)
     file = None
     viewer = wiscope.find_wireshark() if args.wireshark else None
     if args.replay:
-        if args.output or args.port or args.channel or args.wireshark:
-            parser.error("--replay does not go with --port, --channel, --output or --wireshark")
+        if args.output or args.port or args.channel or args.wireshark or args.listen != "wifi":
+            parser.error("--replay does not go with --port, --channel, --listen, --output or "
+                         "--wireshark")
         if not os.path.isfile(args.replay):
             raise SystemExit(f"{args.replay} does not exist.")
         next(read_pcap(args.replay), None)  # complain now if it is not ours
@@ -341,7 +366,8 @@ def main():
         if args.output:
             os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
             file = open(args.output, "wb")
-        source = Board(model, wiscope.Capture(file), open_port, args.channel)
+        source = Board(model, wiscope.Capture(file), open_port, args.channel,
+                       BleModel(makers, names), args.listen)
 
     try:
         server = Server(args.http_port, source)

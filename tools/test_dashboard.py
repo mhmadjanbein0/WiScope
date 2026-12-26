@@ -14,7 +14,7 @@ import dashboard
 import handshake
 import makers
 import wiscope
-from test_wiscope import frame as frame_packet, hello, packet
+from test_wiscope import ADVERT, frame as frame_packet, hello, packet
 
 AP = bytes.fromhex("02aaaaaaaa01")
 PHONE = bytes.fromhex("02bbbbbbbb02")
@@ -299,6 +299,21 @@ class MakersTest(unittest.TestCase):
         self.assertIsNone(known.name(bytes.fromhex("001bc6000000")))
         self.assertIsNone(known.name(AP))  # made up by software
 
+    def test_bluetooth_names(self):
+        names = makers.BluetoothNames(makers.parse_values([
+            "V\tbtcommon.eir_ad.entry.company_id\t76\tApple, Inc.",
+            "V\tbtcommon.eir_ad.entry.uuid_16\t0x180f\tBattery Service",
+            "V\tbtcommon.eir_ad.entry.appearance\t0\tUnknown",
+            "V\tbtcommon.eir_ad.entry.appearance\t192\tGeneric Watch",
+            "V\tbtcommon.eir_ad.entry.appearance\t193\tSports Watch",
+            "V\tbthci_cmd.company_id\t77\tWrong table", "R\tbtcommon\t1", "", "V\ta\tb\tc",
+            "V\tbtcommon.eir_ad.entry.company_id\tx\tNot a number"]))
+        self.assertEqual((names.company(76), names.company(77)), ("Apple, Inc.", None))
+        self.assertEqual(names.service(0x180F), "Battery Service")
+        self.assertEqual([names.appearance(n) for n in (0, 192, 193, 199, 5000)],
+                         [None, "Generic Watch", "Sports Watch", "Generic Watch", None])
+        self.assertFalse(makers.BluetoothNames().available)
+
 
 class FakePort:
     """Answers "stream" with a hello, one frame and a report, like the board."""
@@ -322,6 +337,8 @@ class FakePort:
         if b"stream" in data:
             stats = packet(wiscope.STATS, 2, wiscope.STATS_BODY.pack(1, 0, 6, 0, 0))
             self.out += hello(0) + frame_packet(1, data=beacon(element(0, b"Lab"))) + stats
+            if b"ble" in data:
+                self.out += packet(wiscope.ADVERT, 3, ADVERT)
 
     def read(self, size):
         if not self.out:
@@ -359,6 +376,24 @@ class BoardTest(unittest.TestCase):
         finally:
             board.stop()
         self.assertEqual(written[-1], b"text\n")
+
+    def test_listens_to_bluetooth(self):
+        written = []
+        board = dashboard.Board(airmodel.Model(), wiscope.Capture(), lambda: FakePort(written),
+                                channel=6, listen="ble")
+        board.start()
+        try:
+            wait_for(lambda: board.capture.adverts)
+            wait_for(lambda: dashboard.state(board, board.model, 60)["bluetooth"]["devices"])
+            board.tune(None)  # must not end Bluetooth
+            wait_for(lambda: written[-1] == b"hop\nble\n")
+        finally:
+            board.stop()
+        self.assertEqual(written[0], b"channel 6\nble\nstream\n")
+        now = dashboard.state(board, board.model, 60)
+        device = now["bluetooth"]["devices"][0]
+        self.assertEqual((device["name"], device["address"]), ("WiScope", "c0:01:02:03:04:05"))
+        self.assertEqual((now["totals"]["adverts"], now["tuning"]["listen"]), (1, "ble"))
 
 
 class ReplayTest(unittest.TestCase):

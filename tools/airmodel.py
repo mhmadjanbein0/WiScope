@@ -46,8 +46,8 @@ class Frame:
         self.security = None
 
 
-def _ssid(raw):
-    """A readable name, or None for a hidden network (empty, or filled with zeros)."""
+def readable(raw):
+    """A name somebody sent, or None if it is hidden (empty, or filled with zeros)."""
     if not any(raw):
         return None
     # Control and direction-changing characters could disguise the name.
@@ -101,7 +101,7 @@ def _parse_elements(data, frame):
         pos += 2 + size
         if kind == 0 and size <= 32 and not seen_ssid:
             seen_ssid = True
-            frame.ssid = _ssid(body)
+            frame.ssid = readable(body)
         elif kind == 3 and size == 1:
             frame.ap_channel = body[0]
         elif kind == 61 and size >= 2:  # HT operation
@@ -197,7 +197,7 @@ def mac_text(mac):
     return mac.hex(":")
 
 
-def _smooth(old, new):
+def smooth(old, new):
     return float(new) if old is None else old + 0.3 * (new - old)
 
 
@@ -293,7 +293,7 @@ class _Client:
         self.streams = {}  # (from the client?, tid): Stream
 
 
-def _entry(table, key, make, limit):
+def find_or_add(table, key, make, limit):
     """The entry for an address, or a new one with the next free number."""
     entry = table.get(key)
     if entry is None:
@@ -301,6 +301,24 @@ def _entry(table, key, make, limit):
             del table[min(table, key=lambda k: table[k].seen)]
         entry = table[key] = make(max((e.number for e in table.values()), default=0) + 1)
     return entry
+
+
+def time_spans(history, end, seconds, points=60):
+    """The seconds (from, to) that each point of a line covers, oldest first. None: before
+    the capture began.
+
+    Each point covers at least one sweep. Otherwise the line would jump whenever the
+    radio moves between a busy and a quiet channel.
+    """
+    step = seconds // points
+    window = max(step, RATE_SECONDS)
+    first = history[0].second if history else end
+    spans = []
+    for i in range(points):
+        stop = end - (points - 1 - i) * step
+        start = max(first, stop - window)
+        spans.append((start, stop) if start < stop else None)
+    return step, spans
 
 
 class _Second:
@@ -374,7 +392,7 @@ class Model:
             return
         if station[0] & 0x01 or station in self._networks:
             return
-        client = _entry(self._clients, station, _Client, MAX_CLIENTS)
+        client = find_or_add(self._clients, station, _Client, MAX_CLIENTS)
         client.bssid = bssid
         client.seen = now
         self._count_delivery(now, client, station, sent, frame)
@@ -396,14 +414,14 @@ class Model:
             if frame.received:
                 self._block_ack(now, frame)
             if frame.announces:
-                network = _entry(self._networks, frame.bssid, _Network, MAX_NETWORKS)
+                network = find_or_add(self._networks, frame.bssid, _Network, MAX_NETWORKS)
                 if frame.ssid is not None:  # a hidden name shows up in probe responses only
                     network.ssid = frame.ssid
                 # Neighbouring channels overlap, so trust the AP over where our radio was.
                 network.channel = frame.ap_channel or channel
                 network.secondary = frame.secondary
                 network.security = frame.security
-                network.rssi = _smooth(network.rssi, rssi)
+                network.rssi = smooth(network.rssi, rssi)
                 network.seen = now
                 network.frames += 1
             elif frame.kind == DATA:
@@ -414,7 +432,7 @@ class Model:
                 # Only data frames prove that a client is on a network. Devices that never
                 # join also send probe and authentication frames.
                 if frame.station is not None:
-                    client = _entry(self._clients, frame.station, _Client, MAX_CLIENTS)
+                    client = find_or_add(self._clients, frame.station, _Client, MAX_CLIENTS)
                     client.bssid = frame.bssid
                     client.seen = now
                     if frame.sequence is not None:
@@ -426,7 +444,7 @@ class Model:
                                                  frame.handshake,
                                                  now if device_us is None else device_us / 1e6)
                     if frame.from_station:
-                        client.rssi = _smooth(client.rssi, rssi)
+                        client.rssi = smooth(client.rssi, rssi)
 
     def snapshot(self, now, seconds):
         """The state as plain data for JSON. `seconds` is the range of everything that is
@@ -492,27 +510,9 @@ class Model:
                     for counts in entry.channels.values())
         return round(total / RATE_SECONDS, 1)
 
-    @staticmethod
-    def _spans(history, end, seconds, points=60):
-        """The seconds (from, to) that each point of a line covers, oldest first. None: before
-        the capture began.
-
-        Each point covers at least one sweep. Otherwise the line would jump whenever the
-        radio moves between a busy and a quiet channel.
-        """
-        step = seconds // points
-        window = max(step, RATE_SECONDS)
-        first = history[0].second if history else end
-        spans = []
-        for i in range(points):
-            stop = end - (points - 1 - i) * step
-            start = max(first, stop - window)
-            spans.append((start, stop) if start < stop else None)
-        return step, spans
-
     def _timeline(self, history, end, seconds):
         """Frames per second by type."""
-        step, spans = self._spans(history, end, seconds)
+        step, spans = time_spans(history, end, seconds)
         per_second = {entry.second: [sum(kind) for kind in zip(*entry.channels.values())]
                       for entry in history if entry.channels}
         rows = []
@@ -524,7 +524,7 @@ class Model:
 
     def _activity(self, history, end, seconds):
         """Data frames per second for each client that had any in the range."""
-        _, spans = self._spans(history, end, seconds)
+        _, spans = time_spans(history, end, seconds)
         per_client = {}
         for entry in history:
             if end - seconds - RATE_SECONDS <= entry.second < end:

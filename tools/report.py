@@ -45,6 +45,9 @@ def hide(state):
         client["network"] = letters.get(client["network"])
     for attempt in state["handshakes"]["attempts"]:
         attempt["client"] = devices.get(attempt["client"], "Unknown device")
+    for device in state["bluetooth"]["devices"]:  # what a beacon says can name a place
+        device["address"] = f"Bluetooth device {device['number']}"
+        device["name"] = device["beacon"] = None
     state["hidden"] = True
     return state
 
