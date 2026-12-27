@@ -200,6 +200,15 @@ class Output:
         self._open_pipe = open_pipe
         self.file = None
         self.viewer = None
+        self._opening = threading.Lock()
+
+    def show(self, open_pipe):
+        """Opens a window that gets everything from now on. False: there is one already."""
+        with self._opening:
+            if self.viewer and self.viewer.open:
+                return False
+            self.viewer = Viewer(open_pipe(), self._header)
+            return True
 
     def write(self, record):
         if self._open_file:
@@ -207,9 +216,9 @@ class Output:
                 self.file = self._open_file()
                 self.file.write(self._header)
             self.file.write(record)
-        if self._open_pipe:
-            if self.viewer is None:
-                self.viewer = Viewer(self._open_pipe(), self._header)
+        if self._open_pipe and self.viewer is None:
+            self.show(self._open_pipe)
+        if self.viewer:
             self.viewer.write(record)
 
     def close(self):
@@ -344,9 +353,12 @@ def find_wireshark():
     raise SystemExit("Wireshark was not found. Install it, or leave out --wireshark.")
 
 
-def open_wireshark(program):
-    """The pipe into a new window of it. Its own messages would fill this terminal."""
-    wireshark = subprocess.Popen([program, "-k", "-i", "-"], stdin=subprocess.PIPE, bufsize=0,
+def open_wireshark(program, path=None):
+    """Opens a new window of it: with this file, or live. Then it returns the pipe into it.
+    Its own messages would fill this terminal."""
+    what = ["-r", os.path.abspath(path)] if path else ["-k", "-i", "-"]
+    wireshark = subprocess.Popen([program, *what], bufsize=0,
+                                 stdin=subprocess.DEVNULL if path else subprocess.PIPE,
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return wireshark.stdin
 

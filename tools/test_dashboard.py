@@ -1,5 +1,6 @@
 """Tests for the dashboard program: python -m unittest discover tools"""
 import http.client
+import io
 import json
 import os
 import struct
@@ -638,11 +639,52 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(self.ask("POST", "/api/spectrum", body, kind)[0], 400, body)
         self.assertTrue(self.source.measuring)
 
+    def test_opening_wireshark(self):
+        kind = {"Content-Type": "application/json"}
+        ask = lambda body='{"wireshark": true}': self.ask("POST", "/api/wireshark", body, kind)
+        with (unittest.mock.patch.object(wiscope, "find_wireshark", return_value="shark"),
+              unittest.mock.patch.object(wiscope, "open_wireshark") as opened):
+            opened.side_effect = lambda *_: io.BytesIO()
+            for body in ('{"wireshark": false}', '{"wireshark": 1}', "{}", "x"):
+                self.assertEqual(ask(body)[0], 400, body)
+            opened.assert_not_called()
+            # A window for each kind of data, and never a second one for the same.
+            for listen, new, windows in (("wifi", True, 1), ("wifi", False, 1), ("both", True, 2),
+                                         ("ble", False, 2)):
+                self.source.listen = listen
+                status, body = ask()
+                self.assertEqual((status, json.loads(body)), (200, {"opened": new}))
+                self.assertEqual(opened.call_count, windows)
+            self.source.capture.wifi.viewer.open = False  # somebody closed it
+            self.source.listen = "wifi"
+            self.assertEqual(json.loads(ask()[1]), {"opened": True})
+            self.source.listen = None  # a replay of the spectrum alone
+            self.assertEqual(ask()[0], 409)
+            self.source.listen = "ble"
+            self.source.capture.ble.viewer = None
+            opened.side_effect = OSError("no")
+            self.assertEqual(ask()[0], 500)
+        with unittest.mock.patch.object(wiscope, "find_wireshark", side_effect=SystemExit("no")):
+            self.assertEqual(ask()[0], 404)
+
+    def test_a_replay_opens_its_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.pcap")
+            with open(path, "wb") as file:
+                file.write(wiscope.pcap_header())
+            replay = dashboard.Replay(airmodel.Model(), wiscope.Capture(), path)
+        with unittest.mock.patch.object(wiscope.subprocess, "Popen") as started:
+            self.assertTrue(replay.show_wireshark("shark"))
+        self.assertEqual(started.call_args[0][0], ["shark", "-r", path])
+
     def test_other_web_sites_are_refused(self):
         self.assertEqual(self.ask("GET", "/api/state", headers={"Host": "evil.example"})[0], 403)
         plain = {"Content-Type": "text/plain"}  # what a form on another site could send
         self.assertEqual(self.ask("POST", "/api/channel", '{"channel": 6}', plain)[0], 415)
         self.assertIsNone(self.source.locked)
+        with unittest.mock.patch.object(wiscope, "open_wireshark") as opened:
+            self.assertEqual(self.ask("POST", "/api/wireshark", '{"wireshark": true}', plain)[0], 415)
+            opened.assert_not_called()
 
 
 if __name__ == "__main__":

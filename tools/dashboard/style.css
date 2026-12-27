@@ -64,7 +64,7 @@ h2 { margin: 0; font-size: 15px; font-weight: 650; }
 .status.offline .icon::before { content: "■"; color: var(--critical); }
 
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; min-height: 36px; margin-bottom: 14px; }
-.controls > label, .controls legend { color: var(--ink-2); }
+.controls > label, .controls legend, #wireshark-said { color: var(--ink-2); }
 select, button {
   font: inherit;
   color: var(--ink);
@@ -107,7 +107,33 @@ fieldset input:focus-visible + span { outline: 2px solid var(--accent); outline-
 #map { height: 290px; cursor: pointer; }
 #timeline, #channels, #busy { height: 220px; }
 #signals { height: 260px; cursor: pointer; }
-#waterfall { height: 240px; margin-top: 6px; }
+/* Dark in both themes, like the screen of a measuring device: weak signals need a dark ground. */
+.scope {
+  --surface: #0a0f16;
+  --ink: #e9eef5;
+  --ink-2: #93a1b3;
+  --grid: #1a2430;
+  --axis: #3a4958;
+  --accent: #22a7d0;
+  --peak: #d28e05;
+  --wash: rgba(34, 167, 208, 0.12);
+  margin-top: 12px;
+  padding: 12px 0;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--axis);
+  border-radius: 8px;
+}
+.scope .legend { margin: 0 16px 0 56px; }
+.scope .chart { margin-top: 8px; }
+#waterfall { height: 312px; margin-top: 4px; }
+#waterfall canvas { position: absolute; }
+#waterfall svg { position: relative; }
+.readout { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; margin: 2px 16px 0 56px; }
+.readout b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+#heat { position: relative; width: 220px; height: 28px; margin-left: auto; margin-right: 14px; }
+#heat i { display: block; height: 10px; border-radius: 2px; }
+#heat span { position: absolute; top: 12px; transform: translateX(-50%); font-size: 11px; }
 .chart text.lane { fill: var(--ink); pointer-events: none; }
 .chart text.device { fill: var(--ink); font-size: 14px; }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 0; padding: 0; color: var(--ink-2); }

@@ -60,12 +60,16 @@ class SpectrumModel:
             by_second = {entry.second: entry for entry in self._history}
             # Two seconds at least, because the reports are slightly more than one apart.
             step, spans = time_spans(self._history, end, seconds, at_least=2)
+            counted = [entry for entry in self._history if end - seconds <= entry.second <= end]
             return {
                 # Does the module answer? None: no news, so it is off or the board is away.
                 "answers": self._answers if now - self._reported <= SILENT_SECONDS else None,
                 "first_mhz": SPECTRUM_MHZ[0],
-                "busy": _percent([entry for entry in self._history
-                                  if end - seconds <= entry.second <= end], 1),
+                "busy": _percent(counted, 1),
+                "now": _percent([entry for entry in counted if entry.second >= end - 2], 1),
+                # The busiest second of each MHz.
+                "highest": [max(shares) for shares in zip(*(_percent([entry], 1)
+                                                            for entry in counted))] or None,
                 "step": step,  # seconds between two rows of "timeline"
                 "timeline": [_percent([by_second[s] for s in range(*span) if s in by_second])
                              if span else None for span in spans],

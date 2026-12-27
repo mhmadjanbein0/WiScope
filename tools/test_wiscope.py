@@ -256,6 +256,20 @@ class ViewerTest(unittest.TestCase):
         self.assertEqual(pipes[0].getvalue()[:24], wiscope.ble_pcap_header())
         self.assertEqual(pipes[1].getvalue()[:24], wiscope.pcap_header())
 
+    def test_a_window_opened_later_begins_with_the_header(self):
+        pipe = Pipe()
+        pipe.ready.set()
+        capture = wiscope.Capture()
+        decoder = wiscope.Decoder()
+        for message in decoder.feed(hello(0) + frame(1)):
+            capture.handle(*message)
+        self.assertTrue(capture.wifi.show(lambda: pipe))
+        self.assertFalse(capture.wifi.show(self.fail))  # it is open already
+        for message in decoder.feed(frame(2)):
+            capture.handle(*message)
+        self.wait_for(lambda: len(pipe.getvalue()) == 24 + 16 + 23 + len(ACK))
+        self.assertEqual(pipe.getvalue()[:24], wiscope.pcap_header())
+
     def test_closing_wireshark_changes_nothing_else(self):
         pipe = Pipe(BrokenPipeError())
         pipe.ready.set()

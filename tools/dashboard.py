@@ -88,6 +88,13 @@ class Board:
     def measure(self, on):
         self.measuring = on
 
+    def show_wireshark(self, program):
+        """Opens a live window for each kind of data the radio listens to now. False: they are
+        all open already."""
+        outputs = {"wifi": [self.capture.wifi], "ble": [self.capture.ble],
+                   "both": [self.capture.wifi, self.capture.ble]}[self.listen]
+        return any([output.show(lambda: wiscope.open_wireshark(program)) for output in outputs])
+
     def _run(self):
         while not self._stop.is_set():
             try:
@@ -278,6 +285,11 @@ class Replay:
         self._stop.set()
         self._thread.join(3)
 
+    def show_wireshark(self, program):
+        """Opens the whole file: it is there already, so there is nothing to wait for."""
+        wiscope.open_wireshark(program, self._path)
+        return True
+
     def _run(self):
         if self.listen == "ble":
             self.bluetooth.prepare()
@@ -408,7 +420,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         """POST /api/channel {"channel": 6}, or null to go through all channels.
         POST /api/listen {"listen": "wifi"}, "ble" or "both".
-        POST /api/spectrum {"spectrum": true}, or false."""
+        POST /api/spectrum {"spectrum": true}, or false.
+        POST /api/wireshark {"wireshark": true} opens it on this computer."""
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
@@ -422,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(415, {"error": "send application/json"})
             return
         path = urlsplit(self.path).path
-        if path not in ("/api/channel", "/api/listen", "/api/spectrum"):
+        if path not in ("/api/channel", "/api/listen", "/api/spectrum", "/api/wireshark"):
             self._reply(404, {"error": "not found"})
             return
         try:
@@ -437,6 +450,8 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(400, {"error": "channel must be 1-13 or null"})
         elif path == "/api/spectrum" and type(wanted) is not bool:
             self._reply(400, {"error": "spectrum must be true or false"})
+        elif path == "/api/wireshark":
+            self._show_wireshark(wanted)
         elif not source.can_tune:
             self._reply(409, {"error": "a replay cannot change what the radio does"})
         elif path == "/api/listen":
@@ -448,6 +463,23 @@ class Handler(BaseHTTPRequestHandler):
         else:
             source.tune(wanted)
             self._reply(200, {"locked": wanted})
+
+    def _show_wireshark(self, wanted):
+        source = self.server.source
+        if wanted is not True:
+            self._reply(400, {"error": "wireshark must be true"})
+        elif source.listen is None:
+            self._reply(409, {"error": "Wireshark cannot show the spectrum."})
+        else:
+            try:
+                opened = source.show_wireshark(wiscope.find_wireshark())
+            except SystemExit:
+                self._reply(404, {"error": "Wireshark was not found on this computer. "
+                                           "Install it from wireshark.org."})
+            except OSError as error:
+                self._reply(500, {"error": f"Wireshark did not start: {error}"})
+            else:
+                self._reply(200, {"opened": opened})
 
     def log_message(self, *args):
         pass  # one request per second would fill the terminal

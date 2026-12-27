@@ -11,7 +11,11 @@ const DIRECTIONS = [["sent", "Sent by the device"], ["received", "Received by th
 const FULL_FRAME_BYTES = 1500;
 const ROW_HEIGHT = 24;
 const LEVELS = [["Up to 10 per second", 0, 0.25], ["Up to 100", 10, 0.5], ["More than 100", 100, 1]];
-const BAND_LEVELS = [["Under 10%", 1, 0.25], ["10 to 29%", 10, 0.5], ["30 to 59%", 30, 0.75], ["60% or more", 60, 1]];
+// The colours of the waterfall, always from dark to bright, so they also work without seeing hues.
+const HEAT = [[0, 10, 15, 22], [0.12, 13, 35, 71], [0.35, 20, 86, 168], [0.6, 23, 165, 207], [0.82, 143, 227, 192], [1, 255, 246, 196]];
+const HEAT_LABELS = [0, 0.05, 0.25, 0.5, 1]; // parts of the scale
+const NOT_MEASURED = [38, 44, 52];
+const TRACES = [["now", "Now", "accent", 2], ["busy", "Average", "ink-2", 1.5], ["highest", "Busiest second", "peak", 1.5]];
 const MOST_LANES = 4; // rows of networks above the spectrum
 const LANE_HEIGHT = 22;
 const FEW_FRAMES = 50; // below this, a percentage says nothing
@@ -547,8 +551,32 @@ class SignalChart extends Chart {
   }
 }
 
-// What the two charts of the whole band share: one MHz is as wide and in the same place in both.
+// Where the axis and the colours end. Most bands are quiet, and on a scale up to 100% they would
+// be dark everywhere. Only three sizes, so that it does not change all the time.
+const bandTop = () => [20, 40, 100].find((top) => top >= Math.max(...state.spectrum.highest));
+
+// `part` of the way to the top, from 0 to 1. The root spreads weak signals over more colours.
+function heat(part) {
+  const level = Math.sqrt(part), above = Math.max(1, HEAT.findIndex(([at]) => at >= level));
+  const [from, ...low] = HEAT[above - 1], [to, ...high] = HEAT[above];
+  return low.map((value, i) => value + (high[i] - value) * ((level - from) / (to - from)));
+}
+
+// What the two charts of the whole band share: one MHz is as wide and in the same place in both,
+// and what is pointed at in one is marked in the other.
 class BandChart extends Chart {
+  static all = [];
+  constructor(id, margin) {
+    super(id, margin);
+    BandChart.all.push(this);
+  }
+
+  point(index) {
+    if (index === this.active) return;
+    super.point(index);
+    for (const other of BandChart.all) if (other !== this) other.draw();
+  }
+
   first() { return state.spectrum.first_mhz; }
   mhz() { return state.spectrum.busy?.length ?? 0; }
   x(mhz) { // the left end of its column. The middle is at mhz + 0.5
@@ -573,20 +601,19 @@ class BandChart extends Chart {
     svg(root, "rect", { x: from, width: to - from, y: this.margin.top, height: this.bottom - this.margin.top, fill: color("wash") });
   }
 
-  frequencies(root) {
-    const every = this.width < 600 ? 20 : 10;
-    for (let mhz = this.first(); mhz < this.first() + this.mhz(); mhz += every) {
-      svg(root, "text", { x: this.x(mhz + 0.5), y: this.bottom + 18, "text-anchor": "middle" }, mhz);
-    }
-    svg(root, "text", { x: this.right, y: this.height - 3, "text-anchor": "end" }, "MHz");
+  markPointed(root) {
+    const column = BandChart.all.map((chart) => chart.pointed()).find((c) => c !== null) ?? null;
+    if (column === null) return;
+    const x = this.x(this.first() + column + 0.5);
+    svg(root, "line", { x1: x, x2: x, y1: this.margin.top, y2: this.bottom, stroke: color("ink"), "stroke-opacity": 0.55 });
   }
 }
 
-// The Wi-Fi networks, and below them one column per MHz. What can be pointed at: first every
+// The Wi-Fi networks, and below them the signal at each MHz. What can be pointed at: first every
 // MHz, then every network.
 class SpectrumChart extends BandChart {
   constructor() {
-    super("spectrum", { left: 62, right: 14, top: 10, bottom: 38 });
+    super("spectrum", { left: 56, right: 16, top: 10, bottom: 30 });
     this.lanes = []; // {network, lane}
     this.box.addEventListener("click", (event) => {
       this.pointAt(event); // a finger does not move over it first
@@ -600,6 +627,7 @@ class SpectrumChart extends BandChart {
     if (this.active !== null && network) select(network.bssid === selected ? null : network.bssid);
   }
 
+  pointed() { return this.active !== null && this.active < this.mhz() ? this.active : null; }
   count() { return state?.spectrum.busy ? this.mhz() + this.lanes.length : 0; }
   at(x, y) {
     if (!this.count()) return null;
@@ -637,41 +665,56 @@ class SpectrumChart extends BandChart {
       this.active = index < 0 ? null : this.mhz() + index;
       if (index < 0) $("tooltip").hidden = true;
     }
-    this.margin.top = 10 + rows.length * LANE_HEIGHT;
-    this.box.style.height = `${this.margin.top + 190 + this.margin.bottom}px`;
+    this.margin.top = 14 + rows.length * LANE_HEIGHT;
+    this.box.style.height = `${this.margin.top + 230 + this.margin.bottom}px`;
     super.draw();
   }
 
+  frequencies(root) {
+    const every = this.width < 600 ? 20 : 10, last = this.first() + this.mhz() - 1;
+    for (let mhz = this.first(); mhz <= last; mhz++) {
+      const x = this.x(mhz + 0.5), named = (mhz - this.first()) % every === 0;
+      if (named) svg(root, "line", { x1: x, x2: x, y1: this.margin.top, y2: this.bottom, stroke: color("grid") });
+      if (named || mhz % 2 === 0) svg(root, "line", { x1: x, x2: x, y1: this.bottom, y2: this.bottom + (named ? 7 : 4), stroke: color("axis") });
+      if (named) svg(root, "text", { x, y: this.bottom + 21, "text-anchor": "middle" }, mhz);
+    }
+    svg(root, "text", { x: this.margin.left - 16, y: this.bottom + 21, "text-anchor": "end" }, "MHz");
+  }
+
   render(root) {
-    const { busy } = state.spectrum;
+    const { spectrum } = state;
     this.markSelected(root);
-    // Never less than 10%, so that a quiet band also looks quiet.
-    const y = this.valueAxis(root, Math.max(10, ...busy), "%");
     this.frequencies(root);
-    const gap = this.x(1) - this.x(0) > 6 ? 2 : 0.5;
-    busy.forEach((share, i) => {
-      const left = this.x(this.first() + i) + gap / 2, right = this.x(this.first() + i + 1) - gap / 2;
-      if (i === this.active) {
-        svg(root, "rect", { x: left - gap / 2, width: right - left + gap, y: this.margin.top, height: this.bottom - this.margin.top, fill: color("grid") });
-      }
-      if (!share) return;
-      const top = y(share), r = Math.min(3, (right - left) / 2, this.bottom - top);
-      svg(root, "path", { fill: color("accent"), d: `M${left} ${this.bottom}V${top + r}Q${left} ${top} ${left + r} ${top}H${right - r}Q${right} ${top} ${right} ${top + r}V${this.bottom}Z` });
-    });
+    const top = bandTop(), y = this.valueAxis(root, top, "%");
+
+    // Below the line, the same colours as in the waterfall.
+    const colours = svg(svg(root, "defs"), "linearGradient", { id: "heat-below", gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: y(0), y2: y(top) });
+    for (let percent = 0; percent <= 100; percent += 2) {
+      svg(colours, "stop", { offset: `${percent}%`, "stop-color": `rgb(${heat(percent / 100).map(Math.round)})` });
+    }
+    const line = (shares) => shares.map((share, i) => `${i ? "L" : "M"}${this.x(this.first() + i + 0.5).toFixed(1)} ${y(share).toFixed(1)}`).join("");
+    if (spectrum.now) {
+      const [from, to] = [0.5, this.mhz() - 0.5].map((i) => this.x(this.first() + i));
+      svg(root, "path", { d: `${line(spectrum.now)}L${to} ${this.bottom}H${from}Z`, fill: "url(#heat-below)", "fill-opacity": 0.75 });
+    }
+    for (const [key, , paint, width] of [...TRACES].reverse()) {
+      if (spectrum[key]) svg(root, "path", { d: line(spectrum[key]), fill: "none", stroke: color(paint), "stroke-width": width, "stroke-linejoin": "round" });
+    }
+    this.markPointed(root);
 
     this.lanes.forEach(({ network, lane }, i) => {
       const [from, to] = bandOf(network).map((mhz) => this.x(mhz + 0.5));
       const stands = network.bssid === selected || this.active === this.mhz() + i;
-      svg(root, "rect", { x: from + 1, width: to - from - 2, y: lane * LANE_HEIGHT + 1, height: LANE_HEIGHT - 4, rx: 4, cursor: "pointer",
-        fill: color("accent"), "fill-opacity": stands ? 0.25 : 0.1, stroke: color(stands ? "accent" : "axis") });
+      svg(root, "rect", { x: from + 1, width: to - from - 2, y: lane * LANE_HEIGHT + 4, height: LANE_HEIGHT - 4, rx: 4, cursor: "pointer",
+        fill: color("accent"), "fill-opacity": stands ? 0.3 : 0.1, stroke: color(stands ? "accent" : "axis") });
       const letters = Math.floor((to - from - 12) / 7), name = nameOf(network);
       if (letters < 3) return;
-      svg(root, "text", { x: (from + to) / 2, y: lane * LANE_HEIGHT + 14, "text-anchor": "middle", class: "lane" },
+      svg(root, "text", { x: (from + to) / 2, y: lane * LANE_HEIGHT + 17, "text-anchor": "middle", class: "lane" },
         name.length > letters ? `${name.slice(0, letters - 1)}…` : name);
     });
 
     if (this.leftOut) {
-      svg(root, "text", { x: this.margin.left - 8, y: (MOST_LANES - 1) * LANE_HEIGHT + 14, "text-anchor": "end" }, `+${this.leftOut} more`);
+      svg(root, "text", { x: this.margin.left - 8, y: (MOST_LANES - 1) * LANE_HEIGHT + 17, "text-anchor": "end" }, `+${this.leftOut} more`);
     }
 
     if (this.active === null) return;
@@ -680,7 +723,9 @@ class SpectrumChart extends BandChart {
       const lines = there.slice(0, 4).map((n) => [nameOf(n), `channel ${n.channel}, ${n.rssi} dBm`]);
       if (there.length > 4) lines.push([`${there.length - 4}`, "more networks"]);
       showTooltip(this.box, this.x(mhz + 0.5), this.margin.top + 24, `${mhz} MHz`, [
-        [`${busy[this.active]}%`, "of the time busy", color("accent")],
+        [spectrum.now ? `${spectrum.now[this.active]}%` : "–", "busy now"],
+        [`${spectrum.busy[this.active]}%`, "on average"],
+        [`${spectrum.highest[this.active]}%`, "in the busiest second"],
         ...(there.length ? lines : [["No Wi-Fi network", "heard here"]])]);
     } else {
       const { network, lane } = this.lanes[this.active - this.mhz()], [from, to] = bandOf(network);
@@ -690,10 +735,11 @@ class SpectrumChart extends BandChart {
   }
 }
 
-// One row per moment, the newest on top, and one cell per MHz.
+// One row per moment, the newest on top. It continues the spectrum above and shares its axis.
 class WaterfallChart extends BandChart {
   constructor() {
-    super("waterfall", { left: 62, right: 14, top: 4, bottom: 38 });
+    super("waterfall", { left: 56, right: 16, top: 0, bottom: 12 });
+    this.canvas = el("canvas"); // thousands of cells are too many for SVG
     this.box.addEventListener("keydown", (event) => {
       const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
       if (!step || !this.count()) return;
@@ -703,6 +749,7 @@ class WaterfallChart extends BandChart {
     });
   }
 
+  pointed() { return this.active === null ? null : this.active % this.mhz(); }
   count() { return state?.spectrum.busy ? this.mhz() * state.spectrum.timeline.length : 0; }
   row(index) { return this.margin.top + (index / state.spectrum.timeline.length) * (this.bottom - this.margin.top); }
   at(x, y) {
@@ -712,32 +759,44 @@ class WaterfallChart extends BandChart {
     return column === null || row < 0 || row >= rows ? null : row * this.mhz() + column;
   }
 
-  render(root) {
-    const { timeline, step } = state.spectrum, last = timeline.length - 1;
-    const moments = [...timeline].reverse();
-    // Thousands of cells, so each colour is one shape and neighbours of the same colour are joined.
-    const none = "none", silent = "silent", shapes = new Map([[none, ""], [silent, ""], ...BAND_LEVELS.map((level) => [level, ""])]);
+  draw() {
+    super.draw();
+    if (this.count() && this.box.clientWidth) this.box.prepend(this.canvas); // below the SVG
+  }
+
+  paint(moments) {
+    const width = this.right - this.margin.left, height = this.bottom - this.margin.top;
+    if (width <= 0) return;
+    // First one pixel per value. Then sideways with soft edges, because a signal does not end
+    // at a whole MHz, and last downwards with hard ones: each row is a moment of its own.
+    const small = new ImageData(this.mhz(), moments.length), top = bandTop();
     moments.forEach((shares, row) => {
-      const top = this.row(row), height = this.row(row + 1) - top;
-      const levels = Array.from({ length: this.mhz() }, (_, i) => shares === null ? none
-        : BAND_LEVELS.findLast(([, from]) => shares[i] >= from) ?? silent);
-      for (let from = 0; from < levels.length;) {
-        let to = from + 1;
-        while (levels[to] === levels[from]) to++;
-        const left = this.x(this.first() + from);
-        shapes.set(levels[from], `${shapes.get(levels[from])}M${left} ${top}H${this.x(this.first() + to)}v${height}H${left}Z`);
-        from = to;
+      for (let i = 0; i < this.mhz(); i++) {
+        small.data.set([...(shares === null ? NOT_MEASURED : heat(shares[i] / top)), 255], 4 * (row * this.mhz() + i));
       }
     });
-    for (const [level, d] of shapes) {
-      if (!d) continue;
-      const signal = Array.isArray(level);
-      svg(root, "path", { d, fill: color(signal ? "accent" : "grid"), "fill-opacity": signal ? level[2] : level === none ? 0.35 : 1, "shape-rendering": "crispEdges" });
-    }
+    const [first, wide] = [el("canvas"), el("canvas")];
+    Object.assign(first, { width: this.mhz(), height: moments.length }).getContext("2d").putImageData(small, 0, 0);
+    Object.assign(wide, { width: Math.round(width * devicePixelRatio), height: moments.length });
+    wide.getContext("2d").drawImage(first, 0, 0, wide.width, wide.height);
+    Object.assign(this.canvas, { width: wide.width, height: Math.round(height * devicePixelRatio) });
+    Object.assign(this.canvas.style, { left: `${this.margin.left}px`, top: `${this.margin.top}px`, width: `${width}px`, height: `${height}px` });
+    const context = this.canvas.getContext("2d");
+    context.imageSmoothingEnabled = false;
+    context.drawImage(wide, 0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  render(root) {
+    const { timeline, step } = state.spectrum;
+    const moments = [...timeline].reverse();
+    this.paint(moments);
     this.markSelected(root);
-    this.frequencies(root);
+    this.markPointed(root);
     svg(root, "text", { x: this.margin.left - 8, y: this.margin.top + 10, "text-anchor": "end" }, "now");
-    svg(root, "text", { x: this.margin.left - 8, y: this.bottom, "text-anchor": "end" }, ago(last * step));
+    for (const part of [0.25, 0.5, 0.75, 1]) {
+      const age = timeline.length * part * step, clock = `${Math.floor(age / 60)}:${String(age % 60).padStart(2, "0")}`;
+      svg(root, "text", { x: this.margin.left - 8, y: Math.min(this.row(timeline.length * part) + 4, this.bottom), "text-anchor": "end" }, clock);
+    }
     if (this.active === null) return;
     const row = Math.floor(this.active / this.mhz()), column = this.active % this.mhz();
     const mhz = this.first() + column, when = row ? ago(row * step) : "now";
@@ -749,11 +808,14 @@ class WaterfallChart extends BandChart {
 
 function fillLegends() {
   if ($("band-legend")) { // the report has none
-    for (const [label, paint, opacity] of [["No signal", "grid", 1], ...BAND_LEVELS.map(([label, , o]) => [label, "accent", o])]) {
+    for (const [, label, paint] of TRACES) {
       const item = el("li");
-      item.append(el("span", { class: "key", style: `background:${color(paint)};opacity:${opacity}` }), label);
+      item.append(el("span", { class: "key line", style: `background:${color(paint)}` }), label);
       $("band-legend").append(item);
     }
+    const stops = HEAT.map(([at, ...rgb]) => `rgb(${rgb}) ${at * 100}%`);
+    $("heat").append(el("i", { style: `background:linear-gradient(90deg, ${stops})` }),
+      ...HEAT_LABELS.map((part) => el("span", { style: `left:${Math.sqrt(part) * 100}%` })));
   }
   for (const [label, , opacity] of LEVELS) {
     const item = el("li");
