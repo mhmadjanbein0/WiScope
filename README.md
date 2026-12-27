@@ -44,7 +44,7 @@ WiScope takes that one ability and does it carefully: clean, modular, tested and
 | 🌈 **Measures the whole band** | How busy each MHz from 2400 to 2483 is, with the Wi-Fi networks above it. This also shows what is neither Wi-Fi nor Bluetooth, such as a microwave oven. Needs an nRF24L01+ module. |
 | 🖥️ **Live dashboard** | Charts and tables in the browser, light or dark, on your computer only. |
 | 📄 **Makes a report** | One click gives a two-page summary of the Wi-Fi to save as PDF. Names and addresses are hidden unless you want them. |
-| 🦈 **Works with Wireshark** | Every frame arrives unchanged, with its time, signal and speed. Save it as `.pcap`, or watch it live. Bluetooth gets a file and a window of its own. |
+| 🦈 **Works with Wireshark** | Every frame arrives unchanged, with its time, signal and speed. Save it as `.pcap`, or watch it live with one click on the dashboard. Bluetooth gets a file and a window of its own. |
 | ⏪ **Replays captures** | Plays a saved file in the dashboard, without a board. |
 | 🔌 **JSON API** | The same data for your own programs, and later for AI analysis. |
 
@@ -101,7 +101,7 @@ The dashboard opens at `http://127.0.0.1:8088`, and only your computer can reach
 
 **To see the whole band**, [connect the module](docs/spectrum.md#connecting-the-module) and tick "Measure the whole band". It works next to Wi-Fi and Bluetooth and takes no time from them.
 
-<img src="docs/images/dashboard-spectrum-dark.png" alt="The spectrum on the dashboard: Wi-Fi networks as boxes, a column for each MHz that shows how busy it is, and how it changed over the last minute." width="880">
+<img src="docs/images/dashboard-spectrum-dark.png" alt="The spectrum on the dashboard: Wi-Fi networks as boxes, a line that shows how busy each MHz is, and the last minute as a waterfall, bright where it was busy." width="880">
 
 *All three pictures show invented example data.*
 

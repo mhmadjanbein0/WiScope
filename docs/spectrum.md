@@ -6,7 +6,7 @@ Wi-Fi and Bluetooth are not alone on 2.4 GHz. Microwave ovens, wireless keyboard
 
 This part is optional. Without the module, everything else works as before.
 
-<img src="images/dashboard-spectrum-dark.png" alt="The spectrum on the dashboard: Wi-Fi networks as boxes, below them a column for each MHz that shows how busy it is, and below that how it changed over the last minute." width="880">
+<img src="images/dashboard-spectrum-dark.png" alt="The spectrum on the dashboard: Wi-Fi networks as boxes, below them a line that shows how busy each MHz is now, on average and in its busiest second, and below that the last minute as a waterfall, bright where it was busy." width="880">
 
 *Invented example data. On the left a download on channel 1. In the middle a microwave oven, twice: it is wide, and no network explains it.*
 
@@ -75,6 +75,7 @@ Other ovens can use another part of the band.
 
 ## How to read the numbers
 
+- **Look at the scale first.** It ends at 20%, 40% or 100%, depending on the busiest second, and the colours follow it. So the same colour can mean more or less than a minute ago.
 - **0% does not mean silence.** Anything weaker than about -64 dBm is invisible, and that includes most networks of your neighbours. WiScope shows their boxes, because the ESP32 hears much weaker signals.
 - **A very close sender looks too wide.** Next to a laptop with a large download, all 84 frequencies became busy, not only those of its channel. From one meter away, the shape was in the right place, but still about 20 MHz too wide on each side. Keep the module away from the computer.
 - **The number is a sample.** Each frequency is looked at for less than 1% of the time. Over a minute that gives a good share, but a single short burst is easily missed.

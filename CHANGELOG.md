@@ -7,6 +7,11 @@
 - A security check for each network: is WPS on, are disconnect messages protected (PMF), and is the first WPA still allowed? The report has it too
 - A list of what happened: networks that appear, go or change, and devices that are disconnected
 - A warning when many devices are disconnected within a short time
+- A button on the dashboard opens Wireshark, live, or with the file that is playing
+
+### Changed
+
+- The spectrum looks like the screen of a radio receiver: how busy each MHz is now, on average and in its busiest second, and a waterfall below it
 
 The board does not need to be flashed again for this.
 

@@ -82,13 +82,13 @@ This one and the next two need the [nRF24L01+ module](spectrum.md#connecting-the
 
 Start a large download on a device that uses 2.4 GHz and is one or two meters away from the board.
 
-**Look at:** the columns below the box of your network. Then hold the board right next to the device. [Why does it become so wide?](spectrum.md#how-to-read-the-numbers)
+**Look at:** the line below the box of your network. Then hold the board right next to the device. [Why does it become so wide?](spectrum.md#how-to-read-the-numbers)
 
 ## 13. Find a better channel
 
 Let it measure for 15 minutes in the place where you use Wi-Fi, with the range set to 15 minutes.
 
-**Look at:** which of channels 1, 6 and 11 has the lowest columns and the fewest boxes. Neither is enough alone: the module does not notice weak networks, and the boxes do not say how much a network sends.
+**Look at:** which of channels 1, 6 and 11 has the lowest average line and the fewest boxes. Neither is enough alone: the module does not notice weak networks, and the boxes do not say how much a network sends.
 
 ## 14. Check your own network
 
@@ -104,7 +104,9 @@ Choose "All channels, one after another", because a hotspot picks its own channe
 
 ## Look inside with Wireshark
 
-Watch the frames live in Wireshark, next to the dashboard, and save them too:
+Press "Open in Wireshark" on the dashboard. It shows every frame from that moment on, live. While a saved capture plays, the button opens that file instead.
+
+To have Wireshark from the first frame, and to save everything too, start the dashboard like this:
 
 ```
 python tools/dashboard.py --channel 6 --wireshark -o captures/lab.pcap
@@ -131,7 +133,7 @@ Wireshark can also decrypt your own network if you give it the password and the 
 
 ### Bluetooth in Wireshark
 
-A `.pcap` file can hold only one kind of data, so Bluetooth gets a file and a window of its own:
+A `.pcap` file can hold only one kind of data, so Bluetooth gets a file and a window of its own. The button on the dashboard opens the window for what you listen to, and with "Both" it opens two. Without the dashboard:
 
 ```
 python tools/wiscope.py --listen ble --wireshark -o captures/lab.pcap

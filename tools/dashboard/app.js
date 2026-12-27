@@ -369,7 +369,14 @@ function drawBand() {
   $("band-hint").hidden = answers !== false && !waiting;
   setText($("band-hint"), waiting ? (state.status.state === "ended" ? "Nothing was measured in this time." : "Waiting for the first measurement.")
     : "The nRF24L01+ module does not answer. Is it connected? VCC to 3V3 (never 5 V), GND to GND, CE to 9, CSN to 10, MOSI to 11, SCK to 12, MISO to 13.");
-  $("band-legend").hidden = !busy;
+  $("scope").hidden = !busy;
+  if (busy) {
+    const { now, step } = state.spectrum, most = now && Math.max(...now);
+    setText($("band-busiest"), most ? `${first + now.indexOf(most)} MHz, ${most}%` : now ? "nothing" : "–");
+    setText($("band-range"), `${first} to ${first + busy.length - 1} MHz`);
+    setText($("band-step"), `${step} s`);
+    HEAT_LABELS.forEach((part, i) => setText($("heat").children[i + 1], `${part * bandTop()}%`));
+  }
   $("band-table").closest("details").hidden = !busy;
   const rows = (busy ?? []).map((share, i) => ({ id: String(first + i), share }));
   fillTable($("band-table"), rows, "id", () => makeRow(["", "n", ""]), (row, { id, share }) => {
@@ -418,6 +425,8 @@ function draw() {
   $("measure").hidden = !tuning.available;
   if (Date.now() > tuningUntil) $("measure").firstChild.checked = tuning.spectrum;
   showParts(tuning.listen);
+  $("wireshark").hidden = tuning.listen === null; // it cannot show the spectrum
+  $("wireshark").title = tuning.available ? "Shows everything from now on, live" : "Opens the file that is playing";
 
   const network = state.networks.find((n) => n.bssid === selected);
   if (!network) selected = null;
@@ -464,6 +473,30 @@ async function setRadio(what, value) { // what: "channel", "listen" or "spectrum
   refresh();
 }
 
+async function openWireshark() {
+  const said = $("wireshark-said");
+  let failed = null;
+  $("wireshark").disabled = true;
+  setText(said, "Wireshark is starting. This takes a few seconds.");
+  try {
+    const response = await fetch("/api/wireshark", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ wireshark: true }),
+    });
+    const { opened, error } = await response.json();
+    failed = error;
+    if (!error && !opened) setText(said, "Wireshark is open already.");
+  } catch {
+    failed = "The dashboard program is not running.";
+  }
+  if (failed) setText(said, failed);
+  setTimeout(() => {
+    if (!failed) setText(said, ""); // a problem stays until the next try
+    $("wireshark").disabled = false;
+  }, 6000);
+}
+
 let asked = 0;
 async function refresh() {
   const mine = ++asked;
@@ -495,6 +528,7 @@ $("report").addEventListener("click", () => {
   const network = state?.networks.find((n) => n.bssid === selected);
   open(`/report?seconds=${seconds}${network ? `&network=${network.number}` : ""}`);
 });
+$("wireshark").addEventListener("click", openWireshark);
 $("stay").addEventListener("click", () => tune(state.networks.find((n) => n.bssid === selected).channel));
 $("attempt").addEventListener("change", (event) => {
   // Choosing the newest one means: keep following the newest.

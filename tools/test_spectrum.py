@@ -21,6 +21,16 @@ class SpectrumTest(unittest.TestCase):
         self.assertEqual((now["busy"][47], sum(now["busy"])), (25.5, 25.5))  # 51 of 200
         json.dumps(now)
 
+    def test_now_and_the_busiest_second(self):
+        model = SpectrumModel()
+        self.assertEqual([model.snapshot(100, 60)[key] for key in ("now", "highest")], [None, None])
+        model.report(100, 50, with_signal(2447, 40))
+        model.report(110, 50, with_signal(2447, 10))
+        now = model.snapshot(111, 60)
+        self.assertEqual([now[key][47] for key in ("now", "busy", "highest")], [20, 50, 80])
+        self.assertIsNone(model.snapshot(120, 60)["now"])  # it stopped
+        self.assertEqual(model.snapshot(165, 60)["highest"][47], 20)  # the older one is over
+
     def test_timeline(self):
         model = SpectrumModel()
         for second in range(100, 160):
