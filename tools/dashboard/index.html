@@ -15,29 +15,34 @@
   </header>
 
   <main>
+    <fieldset id="view">
+      <legend>What the board does</legend>
+      <label><input type="radio" name="view" value="wifi" checked><span>Wi-Fi</span></label>
+      <label><input type="radio" name="view" value="ble"><span>Bluetooth</span></label>
+      <label><input type="radio" name="view" value="sdr"><span>SDR</span></label>
+    </fieldset>
     <div class="controls">
-      <fieldset id="listen">
-        <legend>Listen to</legend>
-        <label><input type="radio" name="listen" value="wifi" checked><span>Wi-Fi</span></label>
-        <label><input type="radio" name="listen" value="ble"><span>Bluetooth</span></label>
-        <label><input type="radio" name="listen" value="both"><span>Both</span></label>
-      </fieldset>
       <label class="wifi">Channel
         <select id="channel">
           <option value="">All channels, one after another</option>
         </select>
       </label>
-      <fieldset id="range">
+      <fieldset id="range" class="wifi ble band">
         <legend>Count over the last</legend>
         <label><input type="radio" name="range" value="60" checked><span>1 min</span></label>
         <label><input type="radio" name="range" value="300"><span>5 min</span></label>
         <label><input type="radio" name="range" value="900"><span>15 min</span></label>
       </fieldset>
+      <label id="turns" title="The board has one radio, so they take turns"><input type="checkbox"> <span>Also listen to Bluetooth</span></label>
       <label id="measure" title="Needs an nRF24L01+ module on the board"><input type="checkbox"> Measure the whole band</label>
-      <label><input type="checkbox" id="hide"> Hide names and addresses</label>
+      <label class="wifi ble band"><input type="checkbox" id="hide"> Hide names and addresses</label>
       <button type="button" id="report" class="wifi">Make a report</button>
-      <button type="button" id="wireshark" title="Shows every frame from now on, live">Open in Wireshark</button>
-      <span id="wireshark-said" role="status"></span>
+      <button type="button" id="wireshark" class="wifi ble" title="Shows every frame from now on, live">Open in Wireshark</button>
+      <span id="wireshark-said" class="wifi ble" role="status"></span>
+      <label class="sdr" hidden>Amplification
+        <input type="range" id="gain" min="0" max="76" value="20"><output id="gain-shown" for="gain">20</output>
+      </label>
+      <button type="button" id="sdr-pause" class="sdr" aria-pressed="false" hidden>Pause</button>
       <div id="selection" hidden>
         <strong dir="auto"></strong>
         <button type="button" id="stay"></button>
@@ -45,7 +50,7 @@
       </div>
     </div>
 
-    <p class="hint" id="both-hint" hidden>The board has one radio, so Wi-Fi and Bluetooth take turns. Each one is heard for about half of the time. <a href="#bluetooth">Go to Bluetooth</a></p>
+    <p class="hint" id="both-hint" hidden>The board has one radio, so Wi-Fi and Bluetooth take turns. Each one is heard for about half of the time.</p>
 
     <section class="card" id="band" hidden>
       <h2>How busy the whole band is</h2>
@@ -59,10 +64,39 @@
         <span>Busiest now <b id="band-busiest"></b></span>
         <span>Band <b id="band-range"></b></span>
         <span>One row <b id="band-step"></b></span>
-        <div id="heat" role="img" aria-label="Colours from dark for silent to bright for busy"></div>
+        <div id="heat" class="heat" role="img" aria-label="Colours from dark for silent to bright for busy"></div>
       </div>
       </div>
       <details><summary>Show as a table</summary><div class="scroll"><table id="band-table"><thead><tr><th>Frequency</th><th class="n">Busy</th><th>Wi-Fi networks there</th></tr></thead><tbody></tbody></table></div></details>
+    </section>
+
+    <section class="card sdr" id="receiver" hidden>
+      <h2>How strong the signals in the band are</h2>
+      <p class="about">Here the radio of the board decodes nothing. It takes raw samples and works out how much signal there is at each frequency, whoever sends it. The higher and brighter, the stronger. This is what a software-defined radio (SDR) does.</p>
+      <p class="hint">Wi-Fi and Bluetooth are paused while you are here, because the board has one radio. What it heard before stays on their screens.</p>
+      <p class="hint" id="sdr-hint" role="status" hidden></p>
+      <div class="scope" id="sdr-scope" hidden>
+      <ul class="legend" id="sdr-legend"></ul>
+      <div id="sdr-spectrum" class="chart" tabindex="0" role="img" aria-label="How strong the signals are at each frequency. The table below has the same data."></div>
+      <div id="sdr-waterfall" class="chart" tabindex="0" role="img" aria-label="How strong the signals were at each frequency over the last minute, with the newest moment on top"></div>
+      <div class="readout">
+        <span>Strongest now <b id="sdr-strongest"></b></span>
+        <span>Quiet level <b id="sdr-quiet"></b></span>
+        <span>Looks per second <b id="sdr-looks"></b></span>
+        <div id="sdr-heat" class="heat" role="img" aria-label="Colours from dark for weak to bright for strong"></div>
+      </div>
+      </div>
+      <details><summary>How to read it</summary>
+        <ul class="notes">
+          <li><strong>The levels are not dBm.</strong> 0 dB is the strongest signal that a sample can hold. You can compare levels as long as the amplification stays the same, so the picture begins again when you change it.</li>
+          <li><strong>More amplification is not always better.</strong> It shows weaker signals, but a strong one nearby becomes too much for the radio, and then the whole band looks busy. Go back to 20 if that happens.</li>
+          <li><strong>A wide block is usually Wi-Fi</strong>, 20 or 40 MHz wide. Bluetooth is about 1 or 2 MHz wide and jumps around.</li>
+          <li><strong>A signal can look cut off at 2432 or 2452 MHz.</strong> The radio hears the band in three parts, one after another. A short signal is over before the next part.</li>
+          <li><strong>Weak lines at 2440, 2448 and 2480 MHz are always there.</strong> They most likely come from the board itself.</li>
+          <li><strong>It is a sample.</strong> The radio listens for about 1.5% of the time, so it misses many short signals.</li>
+        </ul>
+      </details>
+      <details><summary>Show as a table</summary><div class="scroll"><table id="sdr-table"><thead><tr><th>Frequency</th><th class="n">Now</th><th class="n">Average</th><th class="n">Strongest</th></tr></thead><tbody></tbody></table></div></details>
     </section>
 
     <div class="wifi">
@@ -205,6 +239,7 @@
 
   <div id="tooltip" hidden></div>
   <script src="/charts.js"></script>
+  <script src="/sdr.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

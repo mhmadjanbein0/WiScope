@@ -9,6 +9,8 @@ let seconds = 60;
 let hide = false; // names and addresses
 let chosenAttempt = null; // null: always show the newest handshake
 const ALARM_SECONDS = 60; // how long a flood of disconnect messages stays on top of the page
+let view = "wifi"; // the screen: "wifi", "ble" or "sdr". "band": the replay of a spectrum alone
+let turns = false; // do Wi-Fi and Bluetooth share the radio?
 let tuningUntil = 0; // after a choice, ignore older answers about the radio
 
 // ---- Usage ----
@@ -363,8 +365,10 @@ function selectBle(number) {
 
 function drawBand() {
   const { answers, busy, first_mhz: first } = state.spectrum;
-  $("band").hidden = !state.tuning.spectrum;
-  if (!state.tuning.spectrum) return;
+  // It belongs to the Wi-Fi screen, but a replay may have no such screen.
+  const shown = state.tuning.spectrum && (view === "wifi" || !state.tuning.available);
+  $("band").hidden = !shown;
+  if (!shown) return;
   const waiting = answers === null && !busy;
   $("band-hint").hidden = answers !== false && !waiting;
   setText($("band-hint"), waiting ? (state.status.state === "ended" ? "Nothing was measured in this time." : "Waiting for the first measurement.")
@@ -396,18 +400,46 @@ function lostText() {
   return lost ? `${number(lost)} lost on the way` : "none lost";
 }
 
-function showParts(listen) {
-  // The replay of a spectrum alone has neither.
-  $("listen").hidden = listen === null;
-  for (const part of document.querySelectorAll(".wifi")) part.hidden = !["wifi", "both"].includes(listen);
-  for (const part of document.querySelectorAll(".ble")) part.hidden = !["ble", "both"].includes(listen);
-  $("both-hint").hidden = listen !== "both";
+// The radio decides which screens there are, and it may have been told by another window.
+function followRadio(listen) {
+  if (listen === "both") {
+    turns = true;
+    if (view !== "ble") view = "wifi";
+  } else {
+    if (listen !== "sdr") turns = false; // coming back from SDR, they share again
+    view = listen ?? "band";
+  }
 }
 
-function draw() {
+function showParts() {
+  const { available } = state.tuning, analyzer = view === "wifi" || view === "ble";
+  $("view").hidden = view === "band";
+  $("view").disabled = !available;
+  if (view !== "band") document.querySelector(`#view [value=${view}]`).checked = true;
+  for (const part of document.querySelectorAll(".wifi, .ble, .sdr, .band")) part.hidden = !part.classList.contains(view);
+  $("turns").hidden = !available || !analyzer;
+  $("turns").firstChild.checked = turns;
+  setText($("turns").lastChild, `Also listen to ${view === "ble" ? "Wi-Fi" : "Bluetooth"}`);
+  $("measure").hidden = !available || view !== "wifi";
+  $("both-hint").hidden = !turns || !analyzer;
+}
+
+// Each screen needs the radio for itself, unless Wi-Fi and Bluetooth take turns.
+function show(wanted, share = turns) {
+  view = wanted;
+  turns = share;
+  const listen = view !== "sdr" && turns ? "both" : view;
+  $("tooltip").hidden = true;
+  sdr.since = Date.now();
+  if (state) draw(true);
+  if (listen !== state?.tuning.listen) setRadio("listen", listen);
+}
+
+function draw(chosen = false) {
   const { status, tuning, totals } = state;
+  if (!chosen && Date.now() > tuningUntil) followRadio(tuning.listen);
   const channelText = tuning.locked ? `staying on channel ${tuning.locked}` : `on channel ${tuning.channel ?? "–"}`;
-  const place = { wifi: channelText, ble: "listening to Bluetooth", both: `Bluetooth and Wi-Fi ${channelText}` }[tuning.listen];
+  const place = { wifi: channelText, ble: "listening to Bluetooth", both: `Bluetooth and Wi-Fi ${channelText}`, sdr: "working as a receiver" }[tuning.listen];
   setStatus(status.state, status.state === "live" ? `Board connected, ${place}` : status.message);
 
   setText($("t-networks"), freshNetworks().length);
@@ -420,17 +452,17 @@ function draw() {
   const channel = $("channel");
   channel.disabled = !tuning.available;
   if (Date.now() > tuningUntil && document.activeElement !== channel) channel.value = tuning.locked ?? "";
-  $("listen").disabled = !tuning.available;
-  if (Date.now() > tuningUntil && tuning.listen) document.querySelector(`#listen [value=${tuning.listen}]`).checked = true;
-  $("measure").hidden = !tuning.available;
-  if (Date.now() > tuningUntil) $("measure").firstChild.checked = tuning.spectrum;
-  showParts(tuning.listen);
-  $("wireshark").hidden = tuning.listen === null; // it cannot show the spectrum
+  if (Date.now() > tuningUntil) {
+    $("measure").firstChild.checked = tuning.spectrum;
+    $("gain").value = tuning.gain ?? 20;
+    setText($("gain-shown"), $("gain").value);
+  }
+  showParts();
   $("wireshark").title = tuning.available ? "Shows everything from now on, live" : "Opens the file that is playing";
 
   const network = state.networks.find((n) => n.bssid === selected);
   if (!network) selected = null;
-  $("selection").hidden = !network || !["wifi", "both"].includes(tuning.listen);
+  $("selection").hidden = !network || view !== "wifi";
   if (network) {
     setText($("selection").firstElementChild, nameOf(network));
     setText($("stay"), `Stay on channel ${network.channel}`);
@@ -443,6 +475,7 @@ function draw() {
   drawHandshake();
   drawBluetooth();
   drawBand();
+  drawSdrTable();
   for (const chart of charts) chart.draw();
 }
 
@@ -461,7 +494,7 @@ function tune(channel) {
   return setRadio("channel", channel);
 }
 
-async function setRadio(what, value) { // what: "channel", "listen" or "spectrum"
+async function setRadio(what, value) { // what: "channel", "listen", "gain" or "spectrum"
   tuningUntil = Date.now() + 1500;
   try {
     await fetch(`/api/${what}`, {
@@ -519,8 +552,21 @@ async function refresh() {
 
 for (let c = 1; c <= 13; c++) $("channel").append(el("option", { value: c }, `Stay on channel ${c}`));
 fillLegends();
+fillSdrLegend();
 $("channel").addEventListener("change", (event) => tune(event.target.value ? Number(event.target.value) : null));
-$("listen").addEventListener("change", (event) => setRadio("listen", event.target.value));
+$("view").addEventListener("change", (event) => show(event.target.value));
+$("turns").addEventListener("change", (event) => show(view, event.target.checked));
+$("gain").addEventListener("input", (event) => {
+  tuningUntil = Date.now() + 1500;
+  setText($("gain-shown"), event.target.value);
+});
+$("gain").addEventListener("change", (event) => setRadio("gain", Number(event.target.value)));
+$("sdr-pause").addEventListener("click", () => {
+  sdr.paused = !sdr.paused;
+  $("sdr-pause").setAttribute("aria-pressed", sdr.paused);
+  sdr.since = Date.now();
+  setText($("sdr-pause"), sdr.paused ? "Go on" : "Pause");
+});
 $("measure").addEventListener("change", (event) => setRadio("spectrum", event.target.checked));
 $("range").addEventListener("change", (event) => { seconds = Number(event.target.value); refresh(); });
 $("hide").addEventListener("change", (event) => { hide = event.target.checked; refresh(); });
@@ -540,3 +586,4 @@ $("clear").addEventListener("click", () => select(null));
 buildSteps();
 refresh();
 setInterval(refresh, 1000);
+followReceiver();

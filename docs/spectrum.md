@@ -23,7 +23,7 @@ This part is optional. Without the module, everything else works as before.
 python tools/dashboard.py --spectrum
 ```
 
-Or tick "Measure the whole band" on the page. If the module does not answer, the page says so. Then check the wires, above all MISO and MOSI, which are easy to swap. Short wires work better than long ones. If it answers only now and then, a capacitor of 10 µF or more between VCC and GND, close to the module, often helps.
+Or tick "Measure the whole band" on the Wi-Fi screen. If the module does not answer, the page says so. Then check the wires, above all MISO and MOSI, which are easy to swap. Short wires work better than long ones. If it answers only now and then, a capacitor of 10 µF or more between VCC and GND, close to the module, often helps.
 
 You need the **nRF24L01+**, with the plus. The older nRF24L01 measures differently. We tested the version with an amplifier and an antenna.
 
@@ -103,7 +103,20 @@ This writes `captures/lab.pcap` and `captures/lab-spectrum.csv`. A `.pcap` file 
 
 The radio of the ESP32-S3 can do more than read Wi-Fi frames. The chip has a test circuit that copies what the radio hears into memory, before anything is decoded: 80 million samples per second. This is what an SDR (software-defined radio) does. So the board can also say *how strong* the signals are, which the nRF24L01+ cannot.
 
-The dashboard does not show this yet. For now it works in the serial monitor. Open it with `pio device monitor`, type `sdr` and press Enter:
+Click "SDR" at the top of the dashboard. No extra module is needed.
+
+<img src="images/dashboard-sdr-dark.png" alt="The SDR screen: how strong the signal is at each frequency now, on average and at most, with the channels of Wi-Fi and Bluetooth LE above, and the last minute as a waterfall." width="880">
+
+*A real recording. The wide block is a laptop on channel 8, 40 MHz wide, with the empty center of its signal at 2457 MHz. The short marks at 2426 and 2480 MHz are where Bluetooth LE devices announce themselves.*
+
+- **The upper part** shows how strong the signal is at each frequency: now, on average, and at most in the last minute. Above it are the centers of the Wi-Fi channels and the three advertising channels of Bluetooth LE. A Wi-Fi channel is 20 MHz wide or more, so its signal reaches over several numbers.
+- **The lower part** is the last minute, with the newest moment on top. The brighter, the stronger.
+- **"Amplification"** makes weak signals visible. The number can be 0 to 76, and 20 is a good start. The picture begins again when you change it, because levels with different amplification cannot be compared.
+- **"Pause"** stops the picture, so that you can look at it. The board goes on.
+
+What it hears is not saved.
+
+It also works without the dashboard. Open the serial monitor with `pio device monitor`, type `sdr` and press Enter:
 
 ```
 |2402     |2412     |2422     |2432     |2442     |2452     |2462     |2472   81|
@@ -113,17 +126,18 @@ The dashboard does not show this yet. For now it works in the serial monitor. Op
 
 Each character is one MHz. A dot is silence, and each number is 6 dB more than the one before. Here a laptop was sending on channel 8, and the two 4s at 2425 and 2426 MHz are where Bluetooth LE has one of its three advertising channels.
 
-`wifi`, `hop` or `ble` ends it. `sdr 40` amplifies more, for weak signals, and `sdr 5` less, for strong ones that are close. The number can be 0 to 76, and 20 is the default.
+`wifi`, `hop` or `ble` ends it. `sdr 40` amplifies more, for weak signals, and `sdr 5` less, for strong ones that are close.
 
 One look takes 0.2 ms and hears 40 MHz. A Fourier transform on the board turns it into 256 frequencies. Three looks cover the band from 2402 to 2482 MHz, and the board does that about 24 times per second.
 
 What to know about the numbers:
 
-- **They are not dBm.** 0 dB is the strongest signal that the samples can hold with this amplification. You can compare levels as long as the number after `sdr` stays the same.
+- **They are not dBm.** 0 dB is the strongest signal that the samples can hold with this amplification. You can compare levels as long as the amplification stays the same.
 - **No Wi-Fi and Bluetooth meanwhile.** To compare levels, the amplification must not change. With a fixed one, the radio hears almost no frames. The nRF24L01+ goes on.
 - **Small signals at 2440, 2448 and 2480 MHz are always there.** They most likely come from the board itself: 2440 and 2480 are multiples of its 40 MHz clock.
 - **A very strong signal also shows up next to itself**, 6 to 20 MHz away and much weaker.
-- **More is not always better.** Up to 29, each step adds about 1 dB. In our test with a laptop close by, from 40 on the whole band looked busy, because its signal was too much for the receiver. WiScope does not always notice this. If the quiet level jumps up, go back to 20.
+- **More is not always better.** Up to 29, each step adds about 1 dB. In our test with a laptop close by, from 40 on the whole band looked busy, because its signal was too much for the receiver. The dashboard warns you when even the quietest part is loud, but it does not always notice. If the quiet level jumps up, go back to 20.
+- **A signal can look cut off at 2432 or 2452 MHz.** The three looks happen one after another, and a short signal is over before the next one.
 - **It is a sample.** The radio listens for about 1.5% of the time, so short bursts are easily missed.
 
 In our test, a laptop on channel 8 with 40 MHz was heard from 2438.6 to 2475.3 MHz, with the empty center of its signal at 2457.0 MHz. Both are where they should be.

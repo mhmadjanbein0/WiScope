@@ -2,7 +2,7 @@
 
 WiScope shows Wi-Fi frames after the chip has decoded them. This experiment asks for what comes before: the raw samples from the radio, as an SDR (software-defined radio) gives them.
 
-It is a program of its own and only receives. What we learned here is now in WiScope, as the command [`sdr`](../../docs/spectrum.md#the-esp32-as-a-receiver). There the board does the maths itself, so it is faster.
+It is a program of its own and only receives. What we learned here is now in WiScope, as the [SDR screen](../../docs/spectrum.md#the-esp32-as-a-receiver) of the dashboard. There the board does the maths itself, so it is faster.
 
 ![The band from 2412 to 2472 MHz, recorded with this experiment](band.png)
 

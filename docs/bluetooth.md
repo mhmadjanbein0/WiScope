@@ -70,7 +70,7 @@ ble_gap_disc(BLE_OWN_ADDR_PUBLIC, BLE_HS_FOREVER, &params, onEvent, nullptr);
 
 ## One radio for two jobs
 
-The ESP32-S3 has a single radio for Wi-Fi and Bluetooth. With "Both", they take turns, and each one hears about half. We measured it in one place, with the same devices around:
+The ESP32-S3 has a single radio for Wi-Fi and Bluetooth. If you tick "Also listen to Wi-Fi", they take turns, and each one hears about half. We measured it in one place, with the same devices around:
 
 | Listening to | Wi-Fi beacons per second | Advertisements per second |
 |--------------|-------------------------:|--------------------------:|
@@ -78,7 +78,7 @@ The ESP32-S3 has a single radio for Wi-Fi and Bluetooth. With "Both", they take 
 | Bluetooth | - | 18 to 19 |
 | Both | 16 to 17 | 9 to 10 |
 
-Use "Both" to get an overview, and only one of them to measure something. With "Both", all counts are too low, the data per device included.
+Use both to get an overview, and only one of them to measure something. With both, all counts are too low, the data per device included.
 
 ## What it cannot hear
 
