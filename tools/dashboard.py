@@ -4,6 +4,7 @@
     python tools/dashboard.py                       all channels
     python tools/dashboard.py --channel 6           stay on one channel
     python tools/dashboard.py --listen ble          start with Bluetooth LE instead of Wi-Fi
+    python tools/dashboard.py --listen sdr          start with the radio as a receiver (SDR)
     python tools/dashboard.py --spectrum            also measure how busy the whole band is, with
                                                     an nRF24L01+ module on the board
     python tools/dashboard.py -o captures/lab.pcap  also save everything for Wireshark. Bluetooth
@@ -15,11 +16,12 @@
 
 Needs pyserial (pip install pyserial). Ctrl+C stops it. Only this computer can open the page.
 The page reads GET /api/state?seconds=60, which any other program may use too. With &hide=1
-it has no names and addresses.
+it has no names and addresses. What the receiver hears is at GET /api/sdr.
 """
 import argparse
 import datetime
 import json
+import math
 import os
 import struct
 import sys
@@ -35,6 +37,7 @@ import wiscope
 from airmodel import CHANNELS, Model
 from blemodel import BleModel
 from makers import BluetoothNames, Makers
+from receiver import ReceiverModel
 from spectrum import SpectrumModel
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +45,7 @@ PAGES = {
     "/": ("dashboard/index.html", "text/html; charset=utf-8"),
     "/style.css": ("dashboard/style.css", "text/css; charset=utf-8"),
     "/charts.js": ("dashboard/charts.js", "text/javascript; charset=utf-8"),
+    "/sdr.js": ("dashboard/sdr.js", "text/javascript; charset=utf-8"),
     "/app.js": ("dashboard/app.js", "text/javascript; charset=utf-8"),
     "/report": ("dashboard/report.html", "text/html; charset=utf-8"),
     "/report.css": ("dashboard/report.css", "text/css; charset=utf-8"),
@@ -49,6 +53,7 @@ PAGES = {
     "/icon.svg": ("../assets/icon.svg", "image/svg+xml"),
 }
 RANGES = (60, 300, 900)  # seconds
+LISTEN = (*wiscope.LISTEN, "sdr")
 
 
 class Board:
@@ -61,6 +66,8 @@ class Board:
         self.model = model
         self.spectrum = SpectrumModel()
         self.measuring = measuring  # the spectrum, if there is a module for it
+        self.receiver = ReceiverModel()
+        self.gain = wiscope.SDR_GAIN
         self.bluetooth = bluetooth or BleModel()
         self.listen_to(listen)
         self.capture = capture
@@ -81,12 +88,18 @@ class Board:
         self.locked = channel
 
     def listen_to(self, listen):
-        if listen != "wifi":
+        if listen in ("ble", "both"):
             self.bluetooth.prepare()
         self.listen = listen
 
     def measure(self, on):
         self.measuring = on
+
+    def _radio(self):
+        """The command that makes the radio do what is wanted."""
+        if self.listen == "sdr":
+            return wiscope.sdr_command(self.gain)
+        return wiscope.radio_command(self.locked, self.listen)
 
     def show_wireshark(self, program):
         """Opens a live window for each kind of data the radio listens to now. False: they are
@@ -116,13 +129,13 @@ class Board:
             if silent:
                 self.state, self.message = "waiting", (
                     "The board does not answer. Is the WiScope firmware on it?")
-            wanted, measuring = (self.locked, self.listen), self.measuring
+            wanted, measuring = self._radio(), self.measuring
             measure = wiscope.spectrum_command(measuring)
             if (silent or not self.capture.connected) and now - last_asked > 1:
-                port.write((wiscope.radio_command(*wanted) + measure + "stream\n").encode())
+                port.write((wanted + measure + "stream\n").encode())
                 last_asked, sent, sent_measuring = now, wanted, measuring
             elif wanted != sent:
-                port.write(wiscope.radio_command(*wanted).encode())
+                port.write(wanted.encode())
                 sent = wanted
             elif measuring != sent_measuring:
                 port.write(measure.encode())
@@ -145,10 +158,12 @@ class Board:
                                           payload[header.size:])
                 elif kind == wiscope.SPECTRUM:
                     self.spectrum.report(time.time(), *wiscope.spectrum_report(payload)[1:])
+                elif kind == wiscope.SDR:
+                    self.receiver.report(time.time(), wiscope.sdr_report(payload))
                 elif kind == wiscope.STATS:  # sent when the radio leaves a channel
                     if self.capture.channel:
                         # With "both", Bluetooth has the radio for half of the time.
-                        share = 0.5 if wanted[1] == "both" else 1
+                        share = 0.5 if self.listen == "both" else 1
                         self.model.listened(time.time(), self.capture.channel,
                                             share * min(last_heard - last_stats, 1))
                     last_stats = last_heard
@@ -259,11 +274,13 @@ class Replay:
     can_tune = False
     locked = None
     measuring = False  # until the first measurement
+    gain = None
 
     def __init__(self, model, capture, path, bluetooth=None):
         self.model = model
         self.bluetooth = bluetooth or BleModel()
         self.spectrum = SpectrumModel()
+        self.receiver = ReceiverModel()  # stays empty: what it hears is not saved
         self.capture = capture
         self._previous = None
         if is_spectrum(path):
@@ -353,7 +370,7 @@ def state(source, model, seconds):
         "spectrum": source.spectrum.snapshot(time.time(), seconds),
         "tuning": {"channel": capture.channel, "locked": source.locked,
                    "available": source.can_tune, "listen": source.listen,
-                   "spectrum": source.measuring},
+                   "spectrum": source.measuring, "gain": source.gain},
         "totals": {"frames": capture.frames, "adverts": capture.adverts,
                    "lost_on_board": capture.board_dropped,
                    "lost_on_usb": capture.lost},
@@ -410,6 +427,15 @@ class Handler(BaseHTTPRequestHandler):
             elif query.get("hide") == "1":
                 now = report.hide(now)
             self._reply(200, now)
+        elif url.path == "/api/sdr":
+            try:
+                after = float(parse_qs(url.query).get("after", ["0"])[0])
+            except ValueError:
+                after = math.nan
+            if not math.isfinite(after):
+                self._reply(400, {"error": "after must be the time of a row"})
+                return
+            self._reply(200, self.server.source.receiver.snapshot(time.time(), after))
         elif url.path in PAGES:
             name, kind = PAGES[url.path]
             with open(os.path.join(HERE, name), "rb") as file:
@@ -419,7 +445,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         """POST /api/channel {"channel": 6}, or null to go through all channels.
-        POST /api/listen {"listen": "wifi"}, "ble" or "both".
+        POST /api/listen {"listen": "wifi"}, "ble", "both" or "sdr".
+        POST /api/gain {"gain": 20}, 0 to 76: how much the receiver (sdr) amplifies.
         POST /api/spectrum {"spectrum": true}, or false.
         POST /api/wireshark {"wireshark": true} opens it on this computer."""
         try:
@@ -435,16 +462,19 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(415, {"error": "send application/json"})
             return
         path = urlsplit(self.path).path
-        if path not in ("/api/channel", "/api/listen", "/api/spectrum", "/api/wireshark"):
+        if path not in ("/api/channel", "/api/listen", "/api/gain", "/api/spectrum",
+                        "/api/wireshark"):
             self._reply(404, {"error": "not found"})
             return
         try:
             wanted = json.loads(body)[path.rpartition("/")[2]]
         except (ValueError, KeyError, TypeError):
-            wanted = 0  # right for none of them
+            wanted = ""  # right for none of them
         source = self.server.source
-        if path == "/api/listen" and wanted not in wiscope.LISTEN:
-            self._reply(400, {"error": f"listen must be one of {wiscope.LISTEN}"})
+        if path == "/api/listen" and wanted not in LISTEN:
+            self._reply(400, {"error": f"listen must be one of {LISTEN}"})
+        elif path == "/api/gain" and (type(wanted) is not int or wanted not in wiscope.SDR_GAINS):
+            self._reply(400, {"error": "gain must be 0-76"})
         elif path == "/api/channel" and wanted is not None and (
                 type(wanted) is not int or wanted not in CHANNELS):
             self._reply(400, {"error": "channel must be 1-13 or null"})
@@ -457,6 +487,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/listen":
             source.listen_to(wanted)
             self._reply(200, {"listen": wanted})
+        elif path == "/api/gain":
+            source.gain = wanted
+            self._reply(200, {"gain": wanted})
         elif path == "/api/spectrum":
             source.measure(wanted)
             self._reply(200, {"spectrum": wanted})
@@ -468,7 +501,7 @@ class Handler(BaseHTTPRequestHandler):
         source = self.server.source
         if wanted is not True:
             self._reply(400, {"error": "wireshark must be true"})
-        elif source.listen is None:
+        elif source.listen in (None, "sdr"):
             self._reply(409, {"error": "Wireshark cannot show the spectrum."})
         else:
             try:
@@ -516,14 +549,15 @@ def main():
     parser.add_argument("--port", help="serial port, such as COM5 (default: find the board)")
     parser.add_argument("--channel", type=int, choices=CHANNELS, metavar="1-13",
                         help="stay on one channel (default: go through all of them)")
-    parser.add_argument("--listen", choices=wiscope.LISTEN, default="wifi",
+    parser.add_argument("--listen", choices=LISTEN, default="wifi",
                         help="what to listen to at first (default: wifi). With both, each has "
-                             "the radio for half of the time")
+                             "the radio for half of the time. With sdr, the radio works as a "
+                             "receiver for the whole band")
     parser.add_argument("--spectrum", action="store_true", help="also measure how busy the band "
                         "is, with an nRF24L01+ module on the board")
     parser.add_argument("-o", "--output", help="also save everything to this .pcap file. "
                         "Bluetooth goes to the same name with -ble at the end, and the spectrum "
-                        "to -spectrum.csv")
+                        "to -spectrum.csv. What the receiver (sdr) hears is not saved")
     parser.add_argument("--wireshark", action="store_true", help="also show it live, with a "
                         "window each for Wi-Fi and Bluetooth")
     parser.add_argument("--replay", metavar="FILE", help="play a file that WiScope saved. The "

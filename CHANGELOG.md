@@ -8,10 +8,12 @@
 - A list of what happened: networks that appear, go or change, and devices that are disconnected
 - A warning when many devices are disconnected within a short time
 - A button on the dashboard opens Wireshark, live, or with the file that is playing
-- The board can work as a receiver for the whole band (SDR) and say how strong the signals are, without an extra module. For now this works only in the serial monitor, with the command `sdr`. Wi-Fi and Bluetooth pause meanwhile
+- An SDR screen: the board works as a radio receiver and shows how strong the signals in the whole band are, without an extra module. Wi-Fi and Bluetooth pause meanwhile. It also works in the serial monitor, with the command `sdr`
 
 ### Changed
 
+- The dashboard has three screens: Wi-Fi, Bluetooth and SDR. "Both" is now a tick on the first two: "Also listen to Bluetooth" or "Also listen to Wi-Fi"
+- How busy the whole band is (with the nRF24L01+) is on the Wi-Fi screen only
 - The spectrum looks like the screen of a radio receiver: how busy each MHz is now, on average and in its busiest second, and a waterfall below it
 
 Flash the board again for this. The programs no longer work with the firmware of v3.0.0.

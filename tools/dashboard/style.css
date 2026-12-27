@@ -63,6 +63,12 @@ h2 { margin: 0; font-size: 15px; font-weight: 650; }
 .status.waiting .icon::before { content: "▲"; color: var(--warning); }
 .status.offline .icon::before { content: "■"; color: var(--critical); }
 
+/* The three screens. The one that is open is connected to what is below it. */
+#view { gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--axis); }
+#view legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#view span { padding: 7px 18px 8px; margin: 0 0 -1px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; font-size: 15px; color: var(--ink-2); }
+#view label:hover span { color: var(--ink); }
+#view input:checked + span { border-bottom-color: var(--accent); color: var(--ink); }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; min-height: 36px; margin-bottom: 14px; }
 .controls > label, .controls legend, #wireshark-said { color: var(--ink-2); }
 select, button {
@@ -87,6 +93,8 @@ fieldset label:last-of-type span { border-radius: 0 6px 6px 0; }
 fieldset input:checked + span { background: var(--wash); font-weight: 650; }
 fieldset:disabled { opacity: 0.5; }
 fieldset input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+#gain { width: 180px; margin: 0 8px; vertical-align: middle; accent-color: var(--accent); }
+#gain-shown { display: inline-block; min-width: 2ch; color: var(--ink); font-variant-numeric: tabular-nums; }
 #selection { display: flex; align-items: center; gap: 8px; }
 
 .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin: 0 0 14px; }
@@ -126,14 +134,16 @@ fieldset input:focus-visible + span { outline: 2px solid var(--accent); outline-
 }
 .scope .legend { margin: 0 16px 0 56px; }
 .scope .chart { margin-top: 8px; }
-#waterfall { height: 312px; margin-top: 4px; }
-#waterfall canvas { position: absolute; }
-#waterfall svg { position: relative; }
+#waterfall, #sdr-waterfall { height: 312px; margin-top: 4px; }
+#sdr-spectrum { height: 320px; }
+#sdr-waterfall { height: 372px; }
+#waterfall canvas, #sdr-waterfall canvas { position: absolute; }
+#waterfall svg, #sdr-waterfall svg { position: relative; }
 .readout { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; margin: 2px 16px 0 56px; }
 .readout b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-#heat { position: relative; width: 220px; height: 28px; margin-left: auto; margin-right: 14px; }
-#heat i { display: block; height: 10px; border-radius: 2px; }
-#heat span { position: absolute; top: 12px; transform: translateX(-50%); font-size: 11px; }
+.heat { position: relative; width: 220px; height: 28px; margin-left: auto; margin-right: 14px; }
+.heat i { display: block; height: 10px; border-radius: 2px; }
+.heat span { position: absolute; top: 12px; transform: translateX(-50%); font-size: 11px; white-space: nowrap; }
 .chart text.lane { fill: var(--ink); pointer-events: none; }
 .chart text.device { fill: var(--ink); font-size: 14px; }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 0; padding: 0; color: var(--ink-2); }
@@ -158,7 +168,9 @@ fieldset input:focus-visible + span { outline: 2px solid var(--accent); outline-
 td.says { max-width: 30ch; overflow: hidden; text-overflow: ellipsis; }
 .hint { margin: 12px 0 0; padding: 9px 12px; border-radius: 6px; background: var(--wash); }
 #both-hint { margin: 0 0 14px; }
-#both-hint a { color: inherit; }
+.notes { margin: 8px 0 0; padding-left: 18px; max-width: 110ch; }
+.notes li { margin-bottom: 4px; }
+.notes strong { color: var(--ink); }
 #steps { list-style: none; margin: 14px 0; padding: 0; }
 #steps li { display: grid; grid-template-columns: 250px 1fr 150px; gap: 18px; align-items: center; padding: 11px 0; border-top: 1px solid var(--grid); }
 #steps .lane { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; color: var(--ink-2); }

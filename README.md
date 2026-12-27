@@ -13,7 +13,7 @@
   <a href="#status">Status</a>
 </p>
 
-An ESP32-S3 listens to the Wi-Fi frames in the air and sends them over USB to your computer. There a dashboard shows networks, devices, how much each one transfers and how crowded the channels are. It also checks how well your network is protected, and lists what changes around you. One click switches it to Bluetooth Low Energy, to see watches, trackers and beacons. With a small extra radio module, it also shows how busy the whole band is, whoever is sending. It is passive: it never joins a network, transmits or disturbs anything.
+An ESP32-S3 listens to the Wi-Fi frames in the air and sends them over USB to your computer. There a dashboard shows networks, devices, how much each one transfers and how crowded the channels are. It also checks how well your network is protected, and lists what changes around you. One click switches it to Bluetooth Low Energy, to see watches, trackers and beacons, and another one to a radio receiver (SDR) that shows how strong every signal in the band is. With a small extra radio module, it also shows how busy the whole band is, whoever is sending. It is passive: it never joins a network, transmits or disturbs anything.
 
 <img src="docs/images/dashboard-dark.png" alt="The WiScope dashboard: networks across the band, the security check, a list of what happened, frames over time, activity and busy time per channel, data per device, and when each device is active.">
 
@@ -42,6 +42,7 @@ WiScope takes that one ability and does it carefully: clean, modular, tested and
 | 🕒 **Remembers what happened** | Networks that appear, go, change their channel or their security, and devices that leave. |
 | 🔵 **Finds Bluetooth LE devices** | Name, company, type and signal over time. Recognizes iBeacon, Eddystone and other known formats. |
 | 🌈 **Measures the whole band** | How busy each MHz from 2400 to 2483 is, with the Wi-Fi networks above it. This also shows what is neither Wi-Fi nor Bluetooth, such as a microwave oven. Needs an nRF24L01+ module. |
+| 📻 **Works as a receiver (SDR)** | How strong the signals from 2402 to 2482 MHz are, about 8 pictures per second, whoever is sending. Needs no extra module. Wi-Fi and Bluetooth pause meanwhile. |
 | 🖥️ **Live dashboard** | Charts and tables in the browser, light or dark, on your computer only. |
 | 📄 **Makes a report** | One click gives a two-page summary of the Wi-Fi to save as PDF. Names and addresses are hidden unless you want them. |
 | 🦈 **Works with Wireshark** | Every frame arrives unchanged, with its time, signal and speed. Save it as `.pcap`, or watch it live with one click on the dashboard. Bluetooth gets a file and a window of its own. |
@@ -63,7 +64,7 @@ Six short pages with drawings explain everything from the beginning:
 3. **[The 4-way handshake](docs/handshake.md)**: how a device proves that it knows the password without sending it
 4. **[Bluetooth Low Energy](docs/bluetooth.md)**: how watches and beacons call out, and what they say about themselves
 5. **[The whole band](docs/spectrum.md)**: how a second radio finds what the ESP32 cannot understand, and how to connect it
-6. **[Try it yourself](docs/experiments.md)**: fifteen experiments with your own network and devices, and filters for Wireshark
+6. **[Try it yourself](docs/experiments.md)**: sixteen experiments with your own network and devices, and filters for Wireshark
 
 ## Quick start
 
@@ -95,15 +96,19 @@ The dashboard opens at `http://127.0.0.1:8088`, and only your computer can reach
 
 <img src="docs/images/dashboard-security-dark.png" alt="The security check of a network: WPA2 is good, but WPS is on and disconnect messages are not protected. Next to it, the list of events warns about 86 disconnect messages in a short time." width="880">
 
-**To see Bluetooth devices**, click "Bluetooth" at the top. "Both" listens to Wi-Fi and Bluetooth in turns, so [each one hears about half](docs/bluetooth.md#one-radio-for-two-jobs).
+**To see Bluetooth devices**, click "Bluetooth" at the top. Tick "Also listen to Wi-Fi" to have both in turns. Then [each one hears about half](docs/bluetooth.md#one-radio-for-two-jobs).
 
 <img src="docs/images/dashboard-bluetooth-dark.png" alt="The Bluetooth part of the dashboard: the signal of each device over the last minute, and a table with name, company, type and address." width="880">
 
-**To see the whole band**, [connect the module](docs/spectrum.md#connecting-the-module) and tick "Measure the whole band". It works next to Wi-Fi and Bluetooth and takes no time from them.
+**To see the whole band**, [connect the module](docs/spectrum.md#connecting-the-module) and tick "Measure the whole band" on the Wi-Fi screen. It works next to Wi-Fi and Bluetooth and takes no time from them.
 
 <img src="docs/images/dashboard-spectrum-dark.png" alt="The spectrum on the dashboard: Wi-Fi networks as boxes, a line that shows how busy each MHz is, and the last minute as a waterfall, bright where it was busy." width="880">
 
-*All three pictures show invented example data.*
+**To see how strong the signals are**, click "SDR" at the top. The board then works as a radio receiver, without an extra module. It has one radio, so Wi-Fi and Bluetooth pause until you go back. [How to read this screen.](docs/spectrum.md#the-esp32-as-a-receiver)
+
+<img src="docs/images/dashboard-sdr-dark.png" alt="The SDR screen: how strong the signal is at each frequency now, on average and at most, with the channels of Wi-Fi and Bluetooth LE above, and the last minute as a waterfall. A laptop fills the part from 2439 to 2475 MHz." width="880">
+
+*The last picture is a real recording of a laptop on channel 8. The others show invented example data.*
 
 <details>
 <summary><strong>If something does not work</strong></summary>
@@ -123,6 +128,7 @@ python tools/dashboard.py --channel 6 -o captures/lab.pcap  # stay on a channel,
 python tools/dashboard.py --channel 6 --wireshark           # dashboard and live Wireshark together
 python tools/dashboard.py --listen both -o captures/lab.pcap  # Bluetooth too, in captures/lab-ble.pcap
 python tools/dashboard.py --spectrum -o captures/lab.pcap   # the whole band too, in captures/lab-spectrum.csv
+python tools/dashboard.py --listen sdr                      # start as a radio receiver
 python tools/dashboard.py --replay captures/lab.pcap        # play a capture, no board needed
 python tools/wiscope.py                                     # only save, to captures/<date>.pcap
 python tools/wiscope.py --channel 6 --wireshark             # watch live in Wireshark
@@ -130,7 +136,7 @@ python tools/wiscope.py --listen ble --wireshark            # the same for Bluet
 pio device monitor                                          # text output of the board
 ```
 
-Your own programs can read `http://127.0.0.1:8088/api/state?seconds=60` while the dashboard runs. Add `&hide=1` to leave out names and addresses.
+Your own programs can read `http://127.0.0.1:8088/api/state?seconds=60` while the dashboard runs. Add `&hide=1` to leave out names and addresses. What the receiver hears is at `/api/sdr`.
 
 Captures also contain your neighbours' devices, so keep them to yourself. Git ignores them in this project.
 
@@ -140,6 +146,7 @@ Captures also contain your neighbours' devices, so keep them to yourself. Git ig
 - One channel at a time. The data per device is complete only while the radio stays on one channel.
 - One radio for Wi-Fi and Bluetooth. Listening to both means hearing about half of each.
 - Of Bluetooth it hears only the advertisements of Bluetooth LE: no connections, no music, and no long advertisements of Bluetooth 5.
+- As a receiver (SDR) it hears no Wi-Fi and no Bluetooth, the levels are not dBm, and the recording is not saved.
 - The nRF24L01+ module notices only strong signals, and it cannot tell who sent them.
 - It misses fast frames from far away, so a quiet chart does not prove that the air is quiet.
 
@@ -184,6 +191,7 @@ The parts are separate layers, so that a new one fits in without changing the re
 | `tools/airmodel.py` | Turns frames into networks, devices and channel activity |
 | `tools/blemodel.py` | Turns advertisements into Bluetooth devices with a name, a company and a type |
 | `tools/spectrum.py` | How busy each MHz is, now and over time |
+| `tools/receiver.py` | Keeps the last minute of what the board hears as a receiver (SDR) |
 | `tools/airtime.py` | How long frames and reservations keep a channel busy |
 | `tools/events.py` | Notices networks that come, go or change, and disconnected devices |
 | `tools/security.py` | Judges what a network announces about its protection |
@@ -226,10 +234,10 @@ This is what has been tested:
 | Live view in Wireshark | Tested on the board, alone and together with the dashboard: Wireshark received the same frames as the file |
 | Bluetooth LE devices | Tested on the board. 472 real advertisements were read exactly as Wireshark reads them. The number of devices was not compared with another scanner |
 | iBeacon, Eddystone and AltBeacon | Tested only with example data, not with a real beacon |
-| Switching between Wi-Fi, Bluetooth and both | Tested on the board, nothing was lost on the way to the computer |
+| Switching between Wi-Fi, Bluetooth, both and SDR | Tested on the board, nothing was lost on the way to the computer |
 | Bluetooth in `.pcap` files, Wireshark and replay | Tested on the board, files checked with Wireshark |
 | The whole band with an nRF24L01+ | Tested on the board with one module. A microwave oven was clearly visible in two runs. Not compared with a measuring device |
-| The ESP32 as a receiver (SDR) | Tested on the board. The signal of a laptop was heard at the right frequencies. The levels were not compared with a measuring device. Not on the dashboard yet |
+| The ESP32 as a receiver (SDR) | Tested on the board. The signal of a laptop was heard at the right frequencies. The levels were not compared with a measuring device |
 | Saving and replaying the spectrum | Tested on the board, together with Wi-Fi and Bluetooth |
 
 ## Roadmap

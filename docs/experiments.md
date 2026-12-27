@@ -68,7 +68,7 @@ Find a device with "Private, changes" that is near you, such as your phone. Leav
 
 ## 10. Share the radio
 
-Stay on Bluetooth for a minute and note "Advertisements per second". Then click "Both", wait a minute and compare.
+Stay on Bluetooth for a minute and note "Advertisements per second". Then tick "Also listen to Wi-Fi", wait a minute and compare.
 
 **Look at:** the number should be about half. [Why?](bluetooth.md#one-radio-for-two-jobs)
 
@@ -102,6 +102,12 @@ Choose "All channels, one after another", because a hotspot picks its own channe
 
 **Look at:** "What happened". The hotspot should appear, and later be no longer heard. Keep the phone near the board, because networks below -80 dBm are left out. That takes almost a minute, because a short silence proves nothing. Then stay on the channel of your network and turn off Wi-Fi on another device. Does it say goodbye?
 
+## 16. See Wi-Fi as a radio signal
+
+Click "SDR" at the top. Start a large download on a device that uses 2.4 GHz, a meter or two away from the board. This one needs no extra module.
+
+**Look at:** how wide the block is. About 20 or 40 MHz? Is there a narrow gap in its middle? Wi-Fi leaves the center of its signal empty. Then pause the download and look for short marks at 2402, 2426 and 2480 MHz: there Bluetooth LE devices announce themselves. [How to read this screen.](spectrum.md#the-esp32-as-a-receiver)
+
 ## Look inside with Wireshark
 
 Press "Open in Wireshark" on the dashboard. It shows every frame from that moment on, live. While a saved capture plays, the button opens that file instead.
@@ -133,7 +139,7 @@ Wireshark can also decrypt your own network if you give it the password and the 
 
 ### Bluetooth in Wireshark
 
-A `.pcap` file can hold only one kind of data, so Bluetooth gets a file and a window of its own. The button on the dashboard opens the window for what you listen to, and with "Both" it opens two. Without the dashboard:
+A `.pcap` file can hold only one kind of data, so Bluetooth gets a file and a window of its own. The button on the dashboard opens the window for what you listen to, and it opens two if you listen to both. Without the dashboard:
 
 ```
 python tools/wiscope.py --listen ble --wireshark -o captures/lab.pcap

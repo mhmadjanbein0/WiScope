@@ -50,6 +50,8 @@ MAX_PACKET = 8192  # longer than any real packet; bounds memory if the input is 
 BOARD_VIDS = {0x303A, 0x1A86, 0x10C4}
 
 LISTEN = ("wifi", "ble", "both")
+SDR_GAINS = range(77)  # how much the radio amplifies as a receiver
+SDR_GAIN = 20
 
 LINKTYPE_IEEE802_11_RADIOTAP = 127
 LINKTYPE_BLUETOOTH_HCI_H4_WITH_PHDR = 201
@@ -382,6 +384,11 @@ def radio_command(channel, listen):
     """Choosing a channel also switches to Wi-Fi alone, so anything else comes after it."""
     return (f"channel {channel}\n" if channel else "hop\n") + (
         "" if listen == "wifi" else f"{listen}\n")
+
+
+def sdr_command(gain):
+    """The board's own radio as a receiver for the whole band. No Wi-Fi and Bluetooth then."""
+    return f"sdr {gain}\n"
 
 
 def spectrum_command(on):

@@ -362,6 +362,10 @@ class FakePort:
         if b"spectrum on" in data:
             self.out += packet(wiscope.SPECTRUM, 3, wiscope.SPECTRUM_HEADER.pack(0, 50) +
                                struct.pack("<84H", 0, 25, 50, *[0] * 81))
+        if b"sdr" in data:
+            gain = int(data.split(b"sdr ")[1].split()[0])
+            self.out += packet(wiscope.SDR, 3, wiscope.SDR_HEADER.pack(0, 2402000, 156250, gain, 9, 0) +
+                               bytes([120] * 512 + [100] * 512))
 
     def read(self, size):
         if not self.out:
@@ -440,6 +444,29 @@ class BoardTest(unittest.TestCase):
         finally:
             board.stop()
         self.assertEqual(written[-1], b"spectrum off\ntext\n")
+
+
+    def test_works_as_a_receiver(self):
+        written = []
+        board = dashboard.Board(airmodel.Model(), wiscope.Capture(), lambda: FakePort(written),
+                                channel=6, listen="sdr")
+        gain = lambda: board.receiver.snapshot(time.time())["gain"]
+        board.start()
+        try:
+            wait_for(lambda: gain() == 20)
+            self.assertEqual(written[0], b"sdr 20\nspectrum off\nstream\n")
+            row = board.receiver.snapshot(time.time())["rows"][0]
+            self.assertEqual((row["average"], row["strongest"]), ([-60] * 512, [-50] * 512))
+            board.gain = 5
+            wait_for(lambda: gain() == 5)
+            self.assertEqual(written[-1], b"sdr 5\n")
+            board.listen_to("wifi")  # and back to the channel from before
+            wait_for(lambda: written[-1] == b"channel 6\n")
+            board.gain = 7  # nothing to do for the radio now
+            time.sleep(0.05)
+            self.assertEqual(written[-1], b"channel 6\n")
+        finally:
+            board.stop()
 
 
 class ReplayTest(unittest.TestCase):
@@ -614,7 +641,7 @@ class ServerTest(unittest.TestCase):
     def test_choosing_what_to_listen_to(self):
         kind = {"Content-Type": "application/json"}
         self.assertEqual(self.ask("POST", "/api/channel", '{"channel": 6}', kind)[0], 200)
-        for wanted in ("ble", "both", "wifi", "ble"):
+        for wanted in ("ble", "both", "sdr", "wifi", "ble"):
             status, body = self.ask("POST", "/api/listen", json.dumps({"listen": wanted}), kind)
             self.assertEqual((status, json.loads(body)), (200, {"listen": wanted}))
             now = json.loads(self.ask("GET", "/api/state?seconds=60")[1])["tuning"]
@@ -625,7 +652,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.source.listen, "ble")
         self.source.can_tune = False  # like a replay
         for path, body in (("listen", '{"listen": "wifi"}'), ("channel", '{"channel": 1}'),
-                           ("spectrum", '{"spectrum": true}')):
+                           ("spectrum", '{"spectrum": true}'), ("gain", '{"gain": 5}')):
             self.assertEqual(self.ask("POST", f"/api/{path}", body, kind)[0], 409)
 
     def test_switching_the_spectrum(self):
@@ -638,6 +665,23 @@ class ServerTest(unittest.TestCase):
         for body in ('{"spectrum": 1}', '{"spectrum": "on"}', '{"spectrum": null}', "{}", "x"):
             self.assertEqual(self.ask("POST", "/api/spectrum", body, kind)[0], 400, body)
         self.assertTrue(self.source.measuring)
+
+    def test_receiver(self):
+        kind = {"Content-Type": "application/json"}
+        self.assertEqual(self.ask("POST", "/api/gain", '{"gain": 0}', kind)[0], 200)
+        for body in ('{"gain": 77}', '{"gain": -1}', '{"gain": true}', '{"gain": 2.0}',
+                     '{"gain": null}', "{}", "x"):
+            self.assertEqual(self.ask("POST", "/api/gain", body, kind)[0], 400, body)
+        self.assertEqual(self.source.gain, 0)
+        for when in (100, 101):
+            self.source.receiver.report(when, {
+                "first_mhz": 2402.0, "step_mhz": 0.15625, "gain": 0, "looks": 9, "clipped": 0,
+                "average": [-60.5], "strongest": [-50.0]})
+        for query, rows in (("", 2), ("?after=0", 2), ("?after=100", 1), ("?after=101.0", 0)):
+            status, body = self.ask("GET", f"/api/sdr{query}")
+            self.assertEqual((status, len(json.loads(body)["rows"])), (200, rows), query)
+        for query in ("x", "nan", "inf"):
+            self.assertEqual(self.ask("GET", f"/api/sdr?after={query}")[0], 400, query)
 
     def test_opening_wireshark(self):
         kind = {"Content-Type": "application/json"}
@@ -658,8 +702,9 @@ class ServerTest(unittest.TestCase):
             self.source.capture.wifi.viewer.open = False  # somebody closed it
             self.source.listen = "wifi"
             self.assertEqual(json.loads(ask()[1]), {"opened": True})
-            self.source.listen = None  # a replay of the spectrum alone
-            self.assertEqual(ask()[0], 409)
+            for listen in ("sdr", None):  # None: a replay of the spectrum alone
+                self.source.listen = listen
+                self.assertEqual(ask()[0], 409)
             self.source.listen = "ble"
             self.source.capture.ble.viewer = None
             opened.side_effect = OSError("no")
