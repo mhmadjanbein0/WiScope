@@ -138,4 +138,19 @@ size_t encodeSpectrum(uint32_t sequence, uint64_t timeUs, uint16_t sweeps, const
     return w.finish();
 }
 
+size_t encodeSdr(uint32_t sequence, const SdrHeader& header, const uint8_t* average,
+                 const uint8_t* strongest, size_t points, uint8_t* out, size_t capacity) {
+    if (capacity < packetLimit(21 + 2 * points)) return 0;
+    Writer w(Type::Sdr, sequence, out);
+    w.u64(header.timeUs);
+    w.u32(header.firstKhz);
+    w.u32(header.stepHz);
+    w.u8(header.gain);
+    w.u16(header.looks);
+    w.u16(header.clipped);
+    for (size_t i = 0; i < points; ++i) w.u8(average[i]);
+    for (size_t i = 0; i < points; ++i) w.u8(strongest[i]);
+    return w.finish();
+}
+
 }  // namespace wire

@@ -99,6 +99,37 @@ This writes `captures/lab.pcap` and `captures/lab-spectrum.csv`. A `.pcap` file 
 
 `--replay captures/lab.pcap` plays both files together, and `--replay captures/lab-spectrum.csv` plays the table alone. You can open the table in a spreadsheet too. Save your work under another name, because a spreadsheet may change how the time is written, and then WiScope cannot play the file.
 
+## The ESP32 as a receiver
+
+The radio of the ESP32-S3 can do more than read Wi-Fi frames. The chip has a test circuit that copies what the radio hears into memory, before anything is decoded: 80 million samples per second. This is what an SDR (software-defined radio) does. So the board can also say *how strong* the signals are, which the nRF24L01+ cannot.
+
+The dashboard does not show this yet. For now it works in the serial monitor. Open it with `pio device monitor`, type `sdr` and press Enter:
+
+```
+|2402     |2412     |2422     |2432     |2442     |2452     |2462     |2472   81|
+.......................44.....44444468878778778888..............................
+48 looks, strongest at 2448 MHz: -12 dB, quiet: -62 dB
+```
+
+Each character is one MHz. A dot is silence, and each number is 6 dB more than the one before. Here a laptop was sending on channel 8, and the two 4s at 2425 and 2426 MHz are where Bluetooth LE has one of its three advertising channels.
+
+`wifi`, `hop` or `ble` ends it. `sdr 40` amplifies more, for weak signals, and `sdr 5` less, for strong ones that are close. The number can be 0 to 76, and 20 is the default.
+
+One look takes 0.2 ms and hears 40 MHz. A Fourier transform on the board turns it into 256 frequencies. Three looks cover the band from 2402 to 2482 MHz, and the board does that about 24 times per second.
+
+What to know about the numbers:
+
+- **They are not dBm.** 0 dB is the strongest signal that the samples can hold with this amplification. You can compare levels as long as the number after `sdr` stays the same.
+- **No Wi-Fi and Bluetooth meanwhile.** To compare levels, the amplification must not change. With a fixed one, the radio hears almost no frames. The nRF24L01+ goes on.
+- **Small signals at 2440, 2448 and 2480 MHz are always there.** They most likely come from the board itself: 2440 and 2480 are multiples of its 40 MHz clock.
+- **A very strong signal also shows up next to itself**, 6 to 20 MHz away and much weaker.
+- **More is not always better.** Up to 29, each step adds about 1 dB. In our test with a laptop close by, from 40 on the whole band looked busy, because its signal was too much for the receiver. WiScope does not always notice this. If the quiet level jumps up, go back to 20.
+- **It is a sample.** The radio listens for about 1.5% of the time, so short bursts are easily missed.
+
+In our test, a laptop on channel 8 with 40 MHz was heard from 2438.6 to 2475.3 MHz, with the empty center of its signal at 2457.0 MHz. Both are where they should be.
+
+Espressif does not document this circuit. The [eSpDR project](https://github.com/h0m3us3r/eSpDR) found out how it works. [How we tried it first](../experiments/sdr/README.md).
+
 ## Read more
 
 - [Nordic Semiconductor: the product specification of the nRF24L01+](https://cdn.sparkfun.com/assets/home_page_posts/2/6/7/3/nRF24L01P.pdf) (PDF). Chapter 6.4 explains the one bit

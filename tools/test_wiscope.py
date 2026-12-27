@@ -73,6 +73,14 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(list(wiscope.Decoder().feed(golden("golden_spectrum.inc"))),
                          [(wiscope.SPECTRUM, 9, payload)])
 
+    def test_sdr_written_by_the_firmware(self):
+        (kind, sequence, payload), = wiscope.Decoder().feed(golden("golden_sdr.inc"))
+        self.assertEqual((kind, sequence), (wiscope.SDR, 10))
+        self.assertEqual(wiscope.sdr_report(payload), {
+            "device_us": 1_000_000, "first_mhz": 2402.0, "step_mhz": 0.15625, "gain": 20,
+            "looks": 12, "clipped": 1, "average": [-127.5, -65.0, 0.0],
+            "strongest": [-100.0, -45.0, 0.0]})
+
     def test_every_length_survives_in_small_pieces(self):
         for length in (0, 1, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 508, 4091):
             for fill in (b"\0", b"\x55"):

@@ -8,12 +8,13 @@
 - A list of what happened: networks that appear, go or change, and devices that are disconnected
 - A warning when many devices are disconnected within a short time
 - A button on the dashboard opens Wireshark, live, or with the file that is playing
+- The board can work as a receiver for the whole band (SDR) and say how strong the signals are, without an extra module. For now this works only in the serial monitor, with the command `sdr`. Wi-Fi and Bluetooth pause meanwhile
 
 ### Changed
 
 - The spectrum looks like the screen of a radio receiver: how busy each MHz is now, on average and in its busiest second, and a waterfall below it
 
-The board does not need to be flashed again for this.
+Flash the board again for this. The programs no longer work with the firmware of v3.0.0.
 
 ## v3.0.0
 

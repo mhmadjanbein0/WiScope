@@ -24,8 +24,8 @@ import threading
 import time
 import zlib
 
-PROTOCOL_VERSION = 4
-HELLO, FRAME, STATS, HANDSHAKE, ADVERT, SPECTRUM = 1, 2, 3, 4, 5, 6
+PROTOCOL_VERSION = 5
+HELLO, FRAME, STATS, HANDSHAKE, ADVERT, SPECTRUM, SDR = 1, 2, 3, 4, 5, 6, 7
 BAUD = 921600
 
 # How a frame was sent: the flags in lib/wire/wire.h.
@@ -39,6 +39,10 @@ ADVERT_HEADER = struct.Struct("<QbBB6s")
 # was a signal.
 SPECTRUM_HEADER = struct.Struct("<QH")
 SPECTRUM_MHZ = range(2400, 2484)
+# How strong the signals in the band are, from the ESP32's own radio: device time us, first
+# frequency in kHz, distance between two points in Hz, gain, snapshots, and those in which a
+# signal was too strong. Then the average for each point, and then the strongest for each point.
+SDR_HEADER = struct.Struct("<QIIBHH")
 
 MAX_PACKET = 8192  # longer than any real packet; bounds memory if the input is noise
 
@@ -144,6 +148,17 @@ def spectrum_report(payload):
     """(device time in us, times it looked, how often there was a signal for each MHz)"""
     device_us, sweeps = SPECTRUM_HEADER.unpack_from(payload)
     return device_us, sweeps, [n for n, in struct.iter_unpack("<H", payload[SPECTRUM_HEADER.size:])]
+
+
+def sdr_report(payload):
+    """What the board heard as a receiver. The levels are in dB below the largest possible value.
+    No looks means that the radio gave no samples."""
+    device_us, first_khz, step_hz, gain, looks, clipped = SDR_HEADER.unpack_from(payload)
+    levels = [half / -2 for half in payload[SDR_HEADER.size:]]
+    points = len(levels) // 2
+    return {"device_us": device_us, "first_mhz": first_khz / 1000, "step_mhz": step_hz / 1e6,
+            "gain": gain, "looks": looks, "clipped": clipped,
+            "average": levels[:points], "strongest": levels[points:]}
 
 
 def spectrum_header():

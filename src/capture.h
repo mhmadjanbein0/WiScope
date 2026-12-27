@@ -26,6 +26,9 @@ bool begin();
 // Turns listening on or off. begin() turns it on.
 bool listen(bool on);
 
+// Leaves the radio on but ignores what it hears, for when sdr.h uses it.
+void ignore(bool on);
+
 // With a secondary channel the radio hears 40 MHz frames as well as 20 MHz ones.
 bool setChannel(uint8_t channel, ieee80211::Secondary secondary);
 
