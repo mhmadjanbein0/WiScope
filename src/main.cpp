@@ -12,9 +12,12 @@
 //   ble          Bluetooth LE advertisements instead of Wi-Fi
 //   wifi         back to Wi-Fi, on the channel as before
 //   both         Wi-Fi and Bluetooth LE. They take turns on the one radio, so both miss more.
+//   sdr [gain]   the radio as a receiver for the whole band: how strong the signals are, whoever
+//                sends. No Wi-Fi and Bluetooth meanwhile. The gain is 0 to 76.
 //   spectrum on  How busy the band is, from an nRF24L01+ module. It works next to all of the
 //   spectrum off above. In text mode it replaces the lines about frames.
 #include <Arduino.h>
+#include <algorithm>
 #include <esp_timer.h>
 
 #include "ble.h"
@@ -22,6 +25,7 @@
 #include "console.h"
 #include "discovery.h"
 #include "ieee80211.h"
+#include "sdr.h"
 #include "spectrum.h"
 #include "wire.h"
 
@@ -44,10 +48,14 @@ uint8_t channel = kFirstChannel;
 discovery::Table table;
 uint32_t channelStartedMs = 0;
 uint32_t linesPrinted = 0;
+uint8_t tunedChannel = 0;  // 0: not known
+ieee80211::Secondary tunedSecondary = ieee80211::Secondary::None;
 bool running = false;
 bool hopping = true;
+bool radioOn = true;  // for Wi-Fi or as a receiver
 bool wifiOn = true;
 bool bleOn = false;
+bool sdrOn = false;
 bool spectrumOn = false;
 Print* streamTo = nullptr;  // null in text mode
 uint32_t sequence = 0;
@@ -177,6 +185,55 @@ void printSpectrum(const spectrum::Report& report) {
                     report.busy[busiest] * 100 / all);
 }
 
+void sendSdr(const sdr::Report& report) {
+    const receiver::Picture& picture = report.picture;
+    const size_t n = wire::encodeSdr(sequence++,
+                                     {report.timeUs, receiver::kFirstKhz, receiver::kStepHz,
+                                      picture.gain, picture.looks, picture.clipped},
+                                     picture.average, picture.strongest, receiver::kPoints, packet,
+                                     sizeof(packet));
+    streamTo->write(packet, n);
+}
+
+// One line per second, one character per MHz: "." for silence, then 1 to 9, each 6 dB more.
+void printSdr(const sdr::Report& report) {
+    constexpr size_t kMhz = 80, kPointsPerMhz = receiver::kPoints * 10 / kMhz;  // times 10
+    constexpr int kPerDigit = 12;  // half decibels
+    static receiver::Level strongest[receiver::kPoints];
+    static uint32_t looks = 0, clipped = 0, startedMs = 0;
+    if (looks == 0) memset(strongest, 255, sizeof(strongest));
+    for (size_t i = 0; i < receiver::kPoints; ++i) {
+        strongest[i] = min(strongest[i], report.picture.strongest[i]);
+    }
+    looks += report.picture.looks;
+    clipped += report.picture.clipped;
+    if (millis() - startedMs < 1000) return;
+    startedMs = millis();
+    if (looks == 0) {
+        console::printf("SDR: the radio gives no samples\n");
+        return;
+    }
+    receiver::Level mhz[kMhz], sorted[kMhz];
+    size_t top = 0;
+    for (size_t m = 0; m < kMhz; ++m) {
+        const size_t from = m * kPointsPerMhz / 10, to = (m + 1) * kPointsPerMhz / 10;
+        sorted[m] = mhz[m] = *std::min_element(strongest + from, strongest + to);
+        if (mhz[m] < mhz[top]) top = m;
+    }
+    std::sort(sorted, sorted + kMhz);
+    const int quiet = sorted[kMhz * 3 / 4];  // a quarter of the band is usually free
+    char line[kMhz + 1] = {};
+    for (size_t m = 0; m < kMhz; ++m) {
+        const int digit = constrain((quiet - mhz[m]) / kPerDigit, 0, 9);
+        line[m] = digit == 0 ? '.' : '0' + digit;
+    }
+    console::printf("|2402     |2412     |2422     |2432     |2442     |2452     |2462     |2472   81|\n"
+                    "%s\n%u looks, strongest at %u MHz: %.0f dB, quiet: %.0f dB%s\n", line,
+                    (unsigned)looks, (unsigned)(receiver::kFirstKhz / 1000 + top), mhz[top] / -2.0,
+                    quiet / -2.0, clipped ? ". Too strong, use a lower gain" : "");
+    looks = clipped = 0;
+}
+
 void printTable() {
     const uint32_t nowMs = esp_timer_get_time() / 1000;
     char mac[18], network[18];
@@ -215,8 +272,6 @@ void printSweep() {
 // Puts the radio on `channel`, as wide as the networks there need. While we stay on one
 // channel this runs again after each dwell, because the first beacon tells us the width.
 bool tune() {
-    static uint8_t tunedChannel = 0;
-    static ieee80211::Secondary tunedSecondary = ieee80211::Secondary::None;
     const ieee80211::Secondary secondary = table.secondaryFor(channel);
     if (channel == tunedChannel && secondary == tunedSecondary) return true;
     if (!capture::setChannel(channel, secondary)) return false;
@@ -247,18 +302,30 @@ void endDwellIfDue() {
 }
 
 // What to listen to. If Bluetooth does not start, everything stays as it was.
-void listenTo(bool wifi, bool bluetooth) {
+void listenTo(bool wifi, bool bluetooth, bool receiver = false) {
     const ble::Share share = !bluetooth ? ble::Share::Off
                              : wifi     ? ble::Share::Half
                                         : ble::Share::Full;
     if (!ble::listen(share)) return;
     bleOn = bluetooth;
-    if (wifi != wifiOn && capture::listen(wifi)) wifiOn = wifi;
+    if (sdrOn && !receiver) {
+        sdr::listen(false);
+        sdrOn = false;
+        tunedChannel = 0;  // it left the radio somewhere else
+    }
+    const bool radio = wifi || receiver;
+    if (radio != radioOn && capture::listen(radio)) radioOn = radio;
+    capture::ignore(!wifi);
+    wifiOn = wifi && radioOn;
+    if (receiver && !sdrOn) {
+        sdrOn = radioOn && sdr::listen(true);
+        if (!sdrOn) return listenTo(true, false);
+    }
     if (wifiOn) tune();
     startDwell();
     if (streamTo == nullptr) {
-        console::printf("Listening to%s%s. Free internal RAM: %u KB\n", wifiOn ? " Wi-Fi" : "",
-                        bleOn ? " Bluetooth" : "",
+        console::printf("Listening to%s%s%s. Free internal RAM: %u KB\n", wifiOn ? " Wi-Fi" : "",
+                        bleOn ? " Bluetooth" : "", sdrOn ? " the whole band (SDR)" : "",
                         (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
     }
 }
@@ -286,6 +353,11 @@ void runCommand(const char* command, Print* from) {
         listenTo(true, false);
     } else if (strcmp(command, "both") == 0) {
         listenTo(true, true);
+    } else if (strcmp(command, "sdr") == 0) {
+        listenTo(false, false, true);
+    } else if (sscanf(command, "sdr %u", &wanted) == 1 && wanted <= sdr::kMaxGain) {
+        sdr::setGain(wanted);
+        listenTo(false, false, true);
     } else if (strcmp(command, "spectrum on") == 0) {
         spectrumOn = spectrum::listen(true);
     } else if (strcmp(command, "spectrum off") == 0) {
@@ -293,7 +365,7 @@ void runCommand(const char* command, Print* from) {
         spectrum::listen(false);
     } else if (streamTo == nullptr) {
         console::printf("Commands: stream, text, channel <1-13>, hop, ble, wifi, both, "
-                        "spectrum on, spectrum off\n");
+                        "sdr [0-76], spectrum on, spectrum off\n");
     }
 }
 
@@ -322,7 +394,11 @@ void loop() {
         capture::release(record);
     }
     wire::Advert advert;
-    if (ble::next(advert, wifiOn ? 0 : 20)) handle(advert);
+    if (ble::next(advert, wifiOn || sdrOn ? 0 : 20)) handle(advert);
+    static sdr::Report heard;
+    if (sdr::next(heard, sdrOn ? 20 : 0) && sdrOn) {
+        streamTo != nullptr ? sendSdr(heard) : printSdr(heard);
+    }
     spectrum::Report report;
     if (spectrum::next(report) && spectrumOn) {
         streamTo != nullptr ? sendSpectrum(report) : printSpectrum(report);

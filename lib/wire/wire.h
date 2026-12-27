@@ -13,7 +13,7 @@
 
 namespace wire {
 
-constexpr uint8_t kProtocolVersion = 4;
+constexpr uint8_t kProtocolVersion = 5;
 
 enum class Type : uint8_t {
     Hello = 1,  // version (1), device time us (8)
@@ -27,6 +27,11 @@ enum class Type : uint8_t {
     Spectrum = 6,   // nRF24L01+: device time us (8), how often it looked, or 0 if the module does
                     // not answer (2), then for each MHz from 2400 on: how often there was a
                     // signal (2)
+    Sdr = 7,        // the ESP32's own radio as a receiver: device time us (8), first frequency
+                    // in kHz (4), distance between two points in Hz (4), gain (1), snapshots (2),
+                    // snapshots with a signal that was too strong (2), then for each point the
+                    // average (1), then for each point the strongest (1). Both are half decibels
+                    // below the largest possible value
 };
 
 // How a frame was sent. With its length, this gives the time it took on the air.
@@ -77,5 +82,14 @@ size_t encodeHandshake(uint32_t sequence, const uint8_t* bssid, const uint8_t* s
 size_t encodeAdvert(uint32_t sequence, const Advert& advert, uint8_t* out, size_t capacity);
 size_t encodeSpectrum(uint32_t sequence, uint64_t timeUs, uint16_t sweeps, const uint16_t* busy,
                       size_t channels, uint8_t* out, size_t capacity);
+
+struct SdrHeader {
+    uint64_t timeUs;
+    uint32_t firstKhz, stepHz;
+    uint8_t gain;
+    uint16_t looks, clipped;
+};
+size_t encodeSdr(uint32_t sequence, const SdrHeader& header, const uint8_t* average,
+                 const uint8_t* strongest, size_t points, uint8_t* out, size_t capacity);
 
 }  // namespace wire

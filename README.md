@@ -171,11 +171,13 @@ The parts are separate layers, so that a new one fits in without changing the re
 | `src/capture.*` | Promiscuous mode, timestamps, frame queue in PSRAM |
 | `src/ble.*` | Passive Bluetooth LE scan, and its own queue in PSRAM |
 | `src/spectrum.*` | Measures the band with the nRF24L01+ module, in a task of its own |
+| `src/sdr.*` | Takes raw samples from the radio of the ESP32-S3, in a task of its own |
 | `src/main.cpp` | Channel hopping, text and stream modes, commands |
 | `src/console.*` | Text and commands on both USB connectors |
 | `lib/ieee80211/` | 802.11 frame parser, no ESP32 dependency |
 | `lib/discovery/` | Tables of networks and clients, handshake tracking |
 | `lib/nrf24/` | Driver for the nRF24L01+, receiving only, no ESP32 dependency |
+| `lib/receiver/` | Turns raw samples into how strong each part of the band is, no ESP32 dependency |
 | `lib/wire/` | USB packet format, no ESP32 dependency |
 | `tools/wiscope.py` | Capture program: raw frames and advertisements to `.pcap` and live Wireshark, the spectrum to `.csv` |
 | `tools/dashboard.py` | Dashboard program: reads the board or a saved capture, serves the page and the JSON API |
@@ -202,7 +204,7 @@ python -m unittest discover tools   # programs on the computer
 
 ## Status
 
-The latest release is [v3.0.0](https://github.com/mhmadjanbein0/WiScope/releases/tag/v3.0.0). The security check and the list of events are newer: they are in the code here, and will be in the next release. The [changelog](CHANGELOG.md) lists every change.
+The latest release is [v3.0.0](https://github.com/mhmadjanbein0/WiScope/releases/tag/v3.0.0). The security check, the list of events and the SDR mode are newer: they are in the code here, and will be in the next release. The [changelog](CHANGELOG.md) lists every change.
 
 This is what has been tested:
 
@@ -227,6 +229,7 @@ This is what has been tested:
 | Switching between Wi-Fi, Bluetooth and both | Tested on the board, nothing was lost on the way to the computer |
 | Bluetooth in `.pcap` files, Wireshark and replay | Tested on the board, files checked with Wireshark |
 | The whole band with an nRF24L01+ | Tested on the board with one module. A microwave oven was clearly visible in two runs. Not compared with a measuring device |
+| The ESP32 as a receiver (SDR) | Tested on the board. The signal of a laptop was heard at the right frequencies. The levels were not compared with a measuring device. Not on the dashboard yet |
 | Saving and replaying the spectrum | Tested on the board, together with Wi-Fi and Bluetooth |
 
 ## Roadmap

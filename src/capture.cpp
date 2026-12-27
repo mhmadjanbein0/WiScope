@@ -20,6 +20,7 @@ constexpr size_t kFcsLen = 4;
 RingbufHandle_t queue = nullptr;
 std::atomic<uint32_t> received{0};
 std::atomic<uint32_t> dropped{0};
+std::atomic<bool> ignoring{false};
 
 // The rate codes of frames older than 802.11n, in units of 500 kbit/s.
 constexpr uint8_t kLegacyRates[16] = {2, 4, 11, 22, 0, 4, 11, 22, 96, 48, 24, 12, 108, 72, 36, 18};
@@ -59,7 +60,7 @@ int64_t beginOf(uint32_t radioClockUs) {
 // Runs inside the Wi-Fi driver's own task. While we are in here the radio cannot
 // deliver the next frame, so: copy, queue, leave. No parsing, no printing, no waiting.
 void onFrame(void* buffer, wifi_promiscuous_pkt_type_t type) {
-    if (type == WIFI_PKT_MISC) return;  // has no payload
+    if (type == WIFI_PKT_MISC || ignoring) return;  // the first has no payload
     const auto* packet = static_cast<const wifi_promiscuous_pkt_t*>(buffer);
     const wifi_pkt_rx_ctrl_t& rx = packet->rx_ctrl;
     if (rx.rx_state != 0 || rx.sig_len <= kFcsLen) return;
@@ -127,6 +128,8 @@ bool begin() {
 }
 
 bool listen(bool on) { return ok(esp_wifi_set_promiscuous(on), "promiscuous mode"); }
+
+void ignore(bool on) { ignoring = on; }
 
 bool setChannel(uint8_t channel, ieee80211::Secondary secondary) {
     wifi_second_chan_t second = WIFI_SECOND_CHAN_NONE;
